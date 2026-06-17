@@ -135,8 +135,30 @@ const hex = (u8) => Buffer.from(u8).toString('hex');
 
 function genTestnetVerdict(o = TESTNET) {
   const hash = blake2b256(bcsIntentPreimage(o)); // same encoder as unit vectors
-  const sig = ed25519.sign(hash, ENCLAVE_SEED);  // enclave key (seed 0x42)
-  return { intentHash: hex(hash), signature: hex(sig) };
+  const issuedMs = o.issuedMs !== undefined ? o.issuedMs : ISSUED_MS;
+  const expiryMs = o.expiryMs !== undefined ? o.expiryMs : EXPIRY_MS;
+  const decision = o.decision !== undefined ? o.decision : 0;
+  const severity = o.severity !== undefined ? o.severity : SEVERITY;
+  const riskCardHash = o.riskCardHash !== undefined ? o.riskCardHash : RISK_CARD_HASH;
+  const checksBitmap = o.checksBitmap !== undefined ? o.checksBitmap : CHECKS_BITMAP;
+  const enclaveVer = o.enclaveVer !== undefined ? o.enclaveVer : ENCLAVE_VER;
+
+  const verdict = {
+    intent_hash: Array.from(hash), decision, severity,
+    risk_card_hash: Array.from(riskCardHash), checks_bitmap: checksBitmap,
+    issued_ms: issuedMs, expiry_ms: expiryMs, enclave_ver: enclaveVer,
+  };
+  const msgBytes = IntentMessage.serialize({
+    intent: SCOPE, timestamp_ms: issuedMs, payload: verdict,
+  }).toBytes();
+  const sig = ed25519.sign(msgBytes, ENCLAVE_SEED); // sign the full wrapper
+
+  return {
+    intentHash: hex(hash), signature: hex(sig),
+    decision, severity,
+    riskCardHash: hex(riskCardHash),
+    checksBitmap, issuedMs: issuedMs.toString(), expiryMs: expiryMs.toString(), enclaveVer: enclaveVer.toString(),
+  };
 }
 
 if (process.argv.includes('--testnet')) {
