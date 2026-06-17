@@ -84,3 +84,51 @@ public fun swap_base_to_quote<Base, Quote>(
     refund_to_sender(deep_left, sender);
     policy::bump_seq(policy); // LAST — carry-over #1: omit and the consumed nonce deadlocks the policy
 }
+
+/// quote → base. Pool is `Pool<Base, Quote>`; swap direction TIn=Quote, TOut=Base.
+/// NOTE the FLIPPED authorize_swap<Quote, Base> and the swap return-tuple meaning:
+/// element 0 (Coin<Base>) is the OUTPUT, element 1 (Coin<Quote>) is the leftover.
+public fun swap_quote_to_base<Base, Quote>(
+    policy: &mut IntentPolicy,
+    reg: &mut GuardianRegistry,
+    enclave: &Enclave<GuardianWitness>,
+    pool: &mut Pool<Base, Quote>,
+    coin_in: Coin<Quote>,
+    deep_in: Coin<DEEP>,
+    intent_hash: vector<u8>,
+    decision: u8,
+    severity: u8,
+    risk_card_hash: vector<u8>,
+    checks_bitmap: u16,
+    issued_ms: u64,
+    expiry_ms: u64,
+    enclave_ver: u64,
+    signature: vector<u8>,
+    min_out: u64,
+    recipient: address,
+    max_slippage_bps: u16,
+    intent_expiry_ms: u64,
+    clock: &Clock,
+    ctx: &mut TxContext,
+) {
+    assert_intent_not_expired(clock, intent_expiry_ms);
+    let sender = ctx.sender();
+    let amount_in = coin_in.value();
+
+    let auth = router_swap::authorize_swap<Quote, Base>( // FLIPPED: TIn=Quote, TOut=Base
+        policy, reg, enclave,
+        intent_hash, decision, severity, risk_card_hash, checks_bitmap,
+        issued_ms, expiry_ms, enclave_ver, signature,
+        amount_in, min_out, recipient, max_slippage_bps, intent_expiry_ms,
+        clock, ctx,
+    );
+
+    let (base_out, quote_left, deep_left) = pool.swap_exact_quote_for_base<Base, Quote>(
+        coin_in, deep_in, min_out, clock, ctx,
+    );
+
+    router_swap::finalize<Base>(auth, base_out, clock); // element 0 = OUTPUT
+    refund_to_sender(quote_left, sender);
+    refund_to_sender(deep_left, sender);
+    policy::bump_seq(policy); // LAST — carry-over #1: omit and the consumed nonce deadlocks the policy
+}
