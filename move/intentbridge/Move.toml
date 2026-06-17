@@ -5,6 +5,7 @@ license = "Apache-2.0"
 
 [dependencies]
 deepbook = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/deepbook", rev = "c44689d2a7732638f1c994e6ab2c473bd8138904" }
+token = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/token", rev = "c44689d2a7732638f1c994e6ab2c473bd8138904" }
 
 [addresses]
 intentbridge = "0x0"
