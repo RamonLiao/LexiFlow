@@ -3,9 +3,8 @@ name = "intentbridge"
 edition = "2024.beta"
 license = "Apache-2.0"
 
-# Sui framework is an implicit system dependency since Sui 1.45 — no explicit
-# [dependencies] entry needed. DeepBook / Pyth / Nautilus enclave deps are added
-# in later milestones (router_swap, guardian) per architecture spec §3.3.
+[dependencies]
+deepbook = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/deepbook", rev = "c44689d2a7732638f1c994e6ab2c473bd8138904" }
 
 [addresses]
 intentbridge = "0x0"
