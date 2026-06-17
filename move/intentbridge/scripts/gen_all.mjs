@@ -94,10 +94,59 @@ function emit(label, { decision = 0, amountIn = AMOUNT_IN, nonce = 0n } = {}) {
   console.log(`signature    = ${hx(sig)}`);
 }
 
-console.log('// --- paste into router_swap_tests.move ---');
-console.log(`enclave_pk     = ${hx(enclavePk)}`);
-console.log(`risk_card_hash = ${hx(RISK_CARD_HASH)}`);
-console.log(`// issued_ms=${ISSUED_MS} expiry_ms=${EXPIRY_MS} enclave_ver=${ENCLAVE_VER}`);
-emit('PASS', {});
-emit('BLOCK', { decision: 1 });
-emit('ZERO_AMOUNT', { amountIn: 0n });
+// --- Testnet vector ---------------------------------------------------------
+// Fill these for the chosen testnet pool. Coin type strings are the canonical
+// `type_name` form WITHOUT leading 0x for the std part, matching Move's
+// `type_name::with_defining_ids` output (verify by logging it on-chain once).
+const TESTNET = {
+  // EXAMPLE — replace with the chosen pool's real values before running e2e:
+  typeIn:  '0x...::sui::SUI',        // TIn
+  typeOut: '0x...::usdc::USDC',      // TOut
+  sender:  '0x0000000000000000000000000000000000000000000000000000000000000000',
+  recipient: '0x0000000000000000000000000000000000000000000000000000000000000000',
+  amountIn: 1_000_000n,
+  minOut: 0n,
+  maxSlippageBps: 100,
+  intentExpiryMs: 0n,   // set to a real future ms at runtime
+  nonce: 0n,            // = policy.next_seq read on-chain
+  schemeVer: 1,
+};
+
+function bcsIntentPreimage(o) {
+  return IntentPreimage.serialize({
+    scheme_ver: o.schemeVer,
+    sender: o.sender,
+    type_in: o.typeIn,
+    type_out: o.typeOut,
+    amount_in: o.amountIn,
+    min_out: o.minOut,
+    recipient: o.recipient,
+    max_slippage_bps: o.maxSlippageBps,
+    intent_expiry_ms: o.intentExpiryMs,
+    nonce: o.nonce,
+  }).toBytes();
+}
+
+function blake2b256(bytes) {
+  return blake2b(bytes, { dkLen: 32 });
+}
+
+const hex = (u8) => Buffer.from(u8).toString('hex');
+
+function genTestnetVerdict(o = TESTNET) {
+  const hash = blake2b256(bcsIntentPreimage(o)); // same encoder as unit vectors
+  const sig = ed25519.sign(hash, ENCLAVE_SEED);  // enclave key (seed 0x42)
+  return { intentHash: hex(hash), signature: hex(sig) };
+}
+
+if (process.argv.includes('--testnet')) {
+  console.log(JSON.stringify(genTestnetVerdict(), null, 2));
+} else {
+  console.log('// --- paste into router_swap_tests.move ---');
+  console.log(`enclave_pk     = ${hx(enclavePk)}`);
+  console.log(`risk_card_hash = ${hx(RISK_CARD_HASH)}`);
+  console.log(`// issued_ms=${ISSUED_MS} expiry_ms=${EXPIRY_MS} enclave_ver=${ENCLAVE_VER}`);
+  emit('PASS', {});
+  emit('BLOCK', { decision: 1 });
+  emit('ZERO_AMOUNT', { amountIn: 0n });
+}
