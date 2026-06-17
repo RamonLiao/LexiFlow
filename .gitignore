@@ -1,0 +1,13 @@
+# CLAUDE-related (per user global rule: never upload)
+.claude/
+CLAUDE.md
+tasks/
+docs/superpowers/
+
+# deps / build
+**/node_modules/
+**/build/
+move/intentbridge/build/
+
+# misc
+.DS_Store

@@ -1,0 +1,51 @@
+%% IntentBridge module dependency — v0.2 (Nautilus-integrated)
+graph TD
+  subgraph offchain["Off-chain (Layer 1+2)"]
+    compiler["compiler-api (TS) LLMProvider"]
+    builder["builder (TS)"]
+    sim["simulator (TS, gRPC dryRun)"]
+    enclave_svc["guardian-enclave (Rust / AWS Nitro)"]
+    host["enclave-host (vsock proxy)"]
+    registry_svc["registry-svc (CoinMetadata cache)"]
+    compiler --> builder
+    builder --> sim
+    sim --> host
+    host --> enclave_svc
+    compiler --> registry_svc
+    builder --> registry_svc
+  end
+
+  subgraph onchain["On-chain Move (Layer 3)"]
+    router_swap["router_swap"]
+    router_lend["router_lend (v1)"]
+    policy["policy (IntentPolicy owned)"]
+    guardian["guardian (GuardianRegistry)"]
+    enclave_mv["enclave (Nautilus verify)"]
+    receipt["receipt (IntentExecuted)"]
+    errors["errors"]
+  end
+
+  deepbook["DeepBook v3"]
+  pyth["Pyth (v1 on-chain)"]
+  scallop["Scallop / Navi"]
+  walrus["Walrus blob (v1)"]
+  nautilus_root["AWS Nitro attestation root"]
+
+  enclave_svc -- "signed GuardianVerdict" --> router_swap
+  enclave_svc -- "attestation doc (registration)" --> guardian
+
+  router_swap --> policy
+  router_swap --> guardian
+  router_swap --> receipt
+  router_swap --> deepbook
+  router_swap --> pyth
+  router_lend --> policy
+  router_lend --> guardian
+  router_lend --> receipt
+  router_lend --> scallop
+
+  guardian --> enclave_mv
+  guardian --> errors
+  policy --> errors
+  enclave_mv --> nautilus_root
+  receipt --> walrus

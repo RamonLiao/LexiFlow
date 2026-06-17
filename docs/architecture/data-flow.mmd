@@ -1,0 +1,38 @@
+%% IntentBridge swap happy-path data flow — v0.2 (Nautilus verdict enforced on-chain)
+sequenceDiagram
+    actor U as User (Ken) / SDK
+    participant FE as Frontend (Next.js)
+    participant C as compiler-api (LLMProvider)
+    participant V as Validator
+    participant B as builder
+    participant S as simulator (gRPC)
+    participant E as guardian-enclave (Rust/Nitro)
+    participant Sui as Sui (Move)
+    participant DB as DeepBook v3
+
+    U->>FE: "swap 100 USDC to SUI under 1% slippage"
+    FE->>C: /compile (NL)
+    C->>C: sanitized prompt -> Intent IR (untrusted data)
+    C->>V: IR
+    V->>V: resolve symbols via CoinMetadata; reject unknown; normalize decimals
+    V->>B: validated IR
+    B->>B: build PTB sketch + intent_hash = hash(IR || ptb_summary)
+    B->>S: dryRun
+    S-->>B: sim_out, oracle_age, top_LP_share, fee
+    B->>E: {intent_hash, ptb_summary, sim_result, market_snapshot}
+    E->>E: R1 slippage / R2 oracle / R3 conc (v1) / R4 fee (v1)
+    E-->>FE: GuardianVerdict{PASS, expiry=now+90s} + enclave signature
+    FE->>U: plain-English risk card (PASS)
+    U->>FE: sign PTB via zkLogin (verdict_bytes + sig embedded)
+    FE->>Sui: submit PTB (gRPC)
+    Sui->>Sui: guardian.verify_signature(verdict, sig)  [registered enclave pubkey]
+    Sui->>Sui: assert intent_hash match / PASS / now<=expiry / version approved
+    Sui->>Sui: policy.assert_within(caps)
+    Sui->>DB: swap_exact_amount_in
+    DB-->>Sui: Coin<SUI>
+    Sui->>Sui: emit IntentExecuted(intent_hash, risk_card_hash, enclave_ver)
+    Sui-->>FE: tx digest
+    FE->>U: plain-English receipt + digest
+
+    Note over E,Sui: BLOCK path -> no PASS verdict -> sign disabled; offer safer route
+    Note over E,Sui: expired verdict -> client re-simulates + re-requests (anti stale-oracle replay)
