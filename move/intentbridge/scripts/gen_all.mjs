@@ -131,8 +131,6 @@ function blake2b256(bytes) {
   return blake2b(bytes, { dkLen: 32 });
 }
 
-const hex = (u8) => Buffer.from(u8).toString('hex');
-
 function genTestnetVerdict(o = TESTNET) {
   const hash = blake2b256(bcsIntentPreimage(o)); // same encoder as unit vectors
   const issuedMs = o.issuedMs !== undefined ? o.issuedMs : ISSUED_MS;
@@ -154,9 +152,9 @@ function genTestnetVerdict(o = TESTNET) {
   const sig = ed25519.sign(msgBytes, ENCLAVE_SEED); // sign the full wrapper
 
   return {
-    intentHash: hex(hash), signature: hex(sig),
+    intentHash: Buffer.from(hash).toString('hex'), signature: Buffer.from(sig).toString('hex'),
     decision, severity,
-    riskCardHash: hex(riskCardHash),
+    riskCardHash: Buffer.from(riskCardHash).toString('hex'),
     checksBitmap, issuedMs: issuedMs.toString(), expiryMs: expiryMs.toString(), enclaveVer: enclaveVer.toString(),
   };
 }
