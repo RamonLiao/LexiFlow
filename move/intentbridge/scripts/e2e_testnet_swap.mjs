@@ -37,9 +37,10 @@ const CONFIG = {
   PACKAGE_ID: 'PLACEHOLDER_PACKAGE_ID',
 
   // Shared object IDs created during `sui client publish`.
+  // initialSharedVersion is auto-resolved via client.resolveTransactionPlugin().
   REGISTRY_ID:       'PLACEHOLDER_REGISTRY_ID',        // GuardianRegistry (shared, mut)
   ENCLAVE_ID:        'PLACEHOLDER_ENCLAVE_ID',          // Enclave<GuardianWitness> (shared, immut)
-  ENCLAVE_CONFIG_ID: 'PLACEHOLDER_ENCLAVE_CONFIG_ID',  // EnclaveConfig (shared, immut)
+  // ENCLAVE_CONFIG_ID intentionally omitted — swap_base_to_quote does not take it as an arg.
 
   // Owned objects held by the SENDER wallet.
   POLICY_ID:     'PLACEHOLDER_POLICY_ID',       // IntentPolicy (owned, mut)
@@ -48,18 +49,20 @@ const CONFIG = {
   // DeepBook SUI/DBUSDC pool on testnet (from @mysten/deepbook-v3 testnetPools).
   // Pool address taken from the DeepBook SDK: testnetPools.SUI_DBUSDC.address
   // Change to a different pool if you prefer another pair — update BASE/QUOTE_TYPE too.
+  // Note: ENCLAVE_CONFIG_ID removed — swap_base_to_quote does NOT take it as an arg.
   POOL_ID: '0x1c19362ca52b8ffd7a33cee805a67d40f31e6ba303753fd3a4cfdfacea7163a5',
 
   // Coin type strings for the chosen pool.
-  // Format: canonical `type_name` WITHOUT leading 0x on the std library address.
-  // For SUI: '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI'
-  // For DBUSDC: '0xf7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC'
+  // Convention: ALL type strings stored WITHOUT leading 0x. A single '0x' prefix
+  // is prepended exactly once at the point of use (typeArguments, coin::zero calls).
+  // For SUI:   '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI'
+  // For DBUSDC: 'f7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC'
   // ⚠ These strings MUST also be set in gen_all.mjs TESTNET.typeIn / typeOut.
   BASE_TYPE:  '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI',
-  QUOTE_TYPE: '0xf7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC',
+  QUOTE_TYPE: 'f7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC',
 
   // DEEP coin type (from @mysten/deepbook-v3 testnetCoins.DEEP.type).
-  DEEP_TYPE: '0x36dbef866a1d62bf7328989a10fb2f07d769f4ee587c0de4a0a256e57e0a58a8::deep::DEEP',
+  DEEP_TYPE: '36dbef866a1d62bf7328989a10fb2f07d769f4ee587c0de4a0a256e57e0a58a8::deep::DEEP',
 
   // The wallet address that holds the policy and coin_in.
   SENDER:    'PLACEHOLDER_SENDER_ADDRESS',
@@ -112,15 +115,17 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 /** Read policy.next_seq from chain using include.json (decoded object fields). */
 async function readNextSeq(client) {
+  // getObject returns { object: SuiObject } and THROWS on error (does not return Error).
+  // The json field is at result.object.json (verified in src/client/core.ts).
   const result = await client.getObject({
     objectId: CONFIG.POLICY_ID,
     include: { json: true },
   });
-  if (result instanceof Error) throw result;
-  // The gRPC JSON field mirrors the Move struct field `next_seq`.
-  const seq = result.json?.next_seq;
+  // VERIFY ON FIRST REAL RUN: confirm result.object.json?.next_seq is present and
+  // that the gRPC JSON decoder maps the Move u64 field `next_seq` by that exact name.
+  const seq = result.object.json?.next_seq;
   if (seq === undefined || seq === null)
-    throw new Error('Failed to read policy.next_seq — is POLICY_ID correct?');
+    throw new Error('Failed to read policy.next_seq — is POLICY_ID correct and object json populated?');
   return BigInt(seq);
 }
 
@@ -163,7 +168,13 @@ function hexToBytes(hex) {
 
 /**
  * Build the PTB for swap_base_to_quote.
- * All objects are referenced by their ID; the PTB builder resolves versioning.
+ *
+ * I1: Shared objects (REGISTRY, ENCLAVE, POOL, clock) are referenced by ID only;
+ * initialSharedVersion is resolved automatically by the SDK's resolveTransactionPlugin()
+ * which is added as a serialization plugin in the simulate() call.
+ * API verified: Transaction.addSerializationPlugin() + client.resolveTransactionPlugin()
+ * both exist in @mysten/sui@2.19.0 (src/transactions/Transaction.ts line 242,
+ * src/grpc/client.ts line 230).
  *
  * Arg order (from router_deepbook.move):
  *   policy(&mut, owned), reg(&mut, shared), enclave(&, shared),
@@ -188,27 +199,12 @@ function buildSwapPtb(verdict, {
   const coinIn   = tx.object(coinInObjectId);          // owned, Coin<Base>
   const deepCoin = tx.object(deepCoinObjectId);        // owned, Coin<DEEP>
 
-  // Shared objects must be declared as shared with mutable/immutable flag.
-  const reg = tx.sharedObjectRef({
-    objectId: CONFIG.REGISTRY_ID,
-    initialSharedVersion: 'PLACEHOLDER_REGISTRY_INITIAL_SHARED_VERSION', // fill from object
-    mutable: true,
-  });
-  const enclave = tx.sharedObjectRef({
-    objectId: CONFIG.ENCLAVE_ID,
-    initialSharedVersion: 'PLACEHOLDER_ENCLAVE_INITIAL_SHARED_VERSION',
-    mutable: false,
-  });
-  const pool = tx.sharedObjectRef({
-    objectId: CONFIG.POOL_ID,
-    initialSharedVersion: 'PLACEHOLDER_POOL_INITIAL_SHARED_VERSION',
-    mutable: true,
-  });
-  const clock = tx.sharedObjectRef({
-    objectId: '0x0000000000000000000000000000000000000000000000000000000000000006',
-    initialSharedVersion: 1n,
-    mutable: false,
-  });
+  // Shared objects referenced by ID only — initialSharedVersion auto-resolved by
+  // client.resolveTransactionPlugin() added in simulate().
+  const reg     = tx.object(CONFIG.REGISTRY_ID);  // shared, mutable
+  const enclave = tx.object(CONFIG.ENCLAVE_ID);   // shared, immutable
+  const pool    = tx.object(CONFIG.POOL_ID);      // shared, mutable
+  const clock   = tx.object('0x0000000000000000000000000000000000000000000000000000000000000006');
 
   tx.moveCall({
     target: `${CONFIG.PACKAGE_ID}::router_deepbook::swap_base_to_quote`,
@@ -246,8 +242,17 @@ function buildSwapPtb(verdict, {
 /**
  * Simulate a PTB (devInspect equivalent — read-only, no signing needed).
  * Returns { success, events, effects, error }.
+ *
+ * I1: resolveTransactionPlugin is added as a serialization plugin so the SDK
+ * auto-fetches initialSharedVersion for all shared objects referenced by ID.
+ * VERIFY ON FIRST REAL RUN:
+ *   - Confirm simulateTransaction error shape when simulation fails (r.$kind, r.effects?.status).
+ *   - Confirm coin::zero address resolution for DEEP_TYPE (no double 0x).
+ *   - Confirm gRPC json struct for next_seq field name matches Move struct.
  */
 async function simulate(client, tx) {
+  // Auto-resolve shared object versions from chain (I1).
+  tx.addSerializationPlugin(client.resolveTransactionPlugin());
   try {
     const result = await client.simulateTransaction({
       transaction: tx,
@@ -298,6 +303,18 @@ function assertAbortContains(r, label, fragment) {
   console.log(`✓ [${label}] Correctly aborted: ${msg}`);
 }
 
+/**
+ * Assert the transaction aborted, without checking a specific message fragment.
+ * Use when only the abort itself matters (no stable abort code in simulation output).
+ */
+function assertAborts(r, label) {
+  if (r.success) {
+    console.error(`✗ [${label}] Expected ABORT, but transaction succeeded`);
+    process.exit(1);
+  }
+  console.log(`✓ [${label}] Correctly aborted: ${JSON.stringify(r.error ?? '')}`);
+}
+
 function assertEventEmitted(r, label) {
   const executed = (r.events ?? []).find(e =>
     (e.type ?? '').includes('::receipt::IntentExecuted')
@@ -332,10 +349,8 @@ async function runHappyPath(client) {
   assertSuccess(r, 'happy-path');
   assertEventEmitted(r, 'happy-path');
 
-  // policy.next_seq increment: read after would show nonce+1 on real run.
-  // In simulation the object state is not committed, but the finalized effects
-  // should contain a mutation of the policy object.
-  const policyMutated = (r.balanceChanges ?? []).length >= 0; // simulation doesn't change state
+  // policy.next_seq increment: in simulation state is not committed.
+  // On real execution: recipient balance ↑, policy.next_seq ↑ to nonce+1.
   console.log('✓ [happy-path] Dry-run complete. On real execution: recipient balance ↑, policy.next_seq ↑ to', nonce + 1n);
 }
 
@@ -376,10 +391,11 @@ async function runWrongDirection(client) {
   const policy   = tx.object(CONFIG.POLICY_ID);
   const coinIn   = tx.object(CONFIG.COIN_IN_OBJECT_ID);
   const deepCoin = tx.object(CONFIG.DEEP_COIN_OBJECT_ID);
-  const reg      = tx.sharedObjectRef({ objectId: CONFIG.REGISTRY_ID, initialSharedVersion: 'PLACEHOLDER_REGISTRY_INITIAL_SHARED_VERSION', mutable: true });
-  const enclave  = tx.sharedObjectRef({ objectId: CONFIG.ENCLAVE_ID, initialSharedVersion: 'PLACEHOLDER_ENCLAVE_INITIAL_SHARED_VERSION', mutable: false });
-  const pool     = tx.sharedObjectRef({ objectId: CONFIG.POOL_ID, initialSharedVersion: 'PLACEHOLDER_POOL_INITIAL_SHARED_VERSION', mutable: true });
-  const clock    = tx.sharedObjectRef({ objectId: '0x0000000000000000000000000000000000000000000000000000000000000006', initialSharedVersion: 1n, mutable: false });
+  // Shared objects by ID only — initialSharedVersion auto-resolved by resolveTransactionPlugin.
+  const reg     = tx.object(CONFIG.REGISTRY_ID);
+  const enclave = tx.object(CONFIG.ENCLAVE_ID);
+  const pool    = tx.object(CONFIG.POOL_ID);
+  const clock   = tx.object('0x0000000000000000000000000000000000000000000000000000000000000006');
 
   // FLIPPED type args: Quote as Base, Base as Quote — pool type mismatch at runtime.
   tx.moveCall({
@@ -405,7 +421,7 @@ async function runWrongDirection(client) {
   const r = await simulate(client, tx);
   // Expected: type mismatch or EInvalidVerdict from authorize_swap (intent_hash mismatch
   // since type strings differ from what was signed).
-  assertAbortContains(r, 'wrong-direction', '');
+  assertAborts(r, 'wrong-direction');
   console.log('✓ [wrong-direction] Correctly rejected (type mismatch or hash mismatch)');
 }
 
@@ -432,7 +448,7 @@ async function runMinOutTooHigh(client) {
   const tx = buildSwapPtb(verdict, { intentExpiryMs, minOut: hugeMinOut });
   const r = await simulate(client, tx);
   // Expected: EInvalidVerdict — intent_hash doesn't include this min_out value.
-  assertAbortContains(r, 'min-out', '');
+  assertAborts(r, 'min-out');
   console.log('✓ [min-out] Correctly rejected (hash mismatch from mismatched min_out)');
 }
 
@@ -457,7 +473,7 @@ async function runReplay(client) {
   const tx = buildSwapPtb(verdict, { intentExpiryMs });
   const r = await simulate(client, tx);
   // Expected: EHashAlreadyConsumed from guardian.verify
-  assertAbortContains(r, 'replay', '');
+  assertAborts(r, 'replay');
   console.log('✓ [replay] Correctly rejected (consumed nonce / hash already used)');
 }
 
@@ -482,15 +498,17 @@ async function runZeroDeep(client) {
 
   const policy   = tx.object(CONFIG.POLICY_ID);
   const coinIn   = tx.object(CONFIG.COIN_IN_OBJECT_ID);
-  const reg      = tx.sharedObjectRef({ objectId: CONFIG.REGISTRY_ID, initialSharedVersion: 'PLACEHOLDER_REGISTRY_INITIAL_SHARED_VERSION', mutable: true });
-  const enclave  = tx.sharedObjectRef({ objectId: CONFIG.ENCLAVE_ID, initialSharedVersion: 'PLACEHOLDER_ENCLAVE_INITIAL_SHARED_VERSION', mutable: false });
-  const pool     = tx.sharedObjectRef({ objectId: CONFIG.POOL_ID, initialSharedVersion: 'PLACEHOLDER_POOL_INITIAL_SHARED_VERSION', mutable: true });
-  const clock    = tx.sharedObjectRef({ objectId: '0x0000000000000000000000000000000000000000000000000000000000000006', initialSharedVersion: 1n, mutable: false });
+  // Shared objects by ID only — initialSharedVersion auto-resolved by resolveTransactionPlugin.
+  const reg     = tx.object(CONFIG.REGISTRY_ID);
+  const enclave = tx.object(CONFIG.ENCLAVE_ID);
+  const pool    = tx.object(CONFIG.POOL_ID);
+  const clock   = tx.object('0x0000000000000000000000000000000000000000000000000000000000000006');
 
   // Construct a zero DEEP coin in the PTB itself (no pre-existing coin needed).
+  // VERIFY ON FIRST REAL RUN: confirm coin::zero resolves correctly with 0x prefix on DEEP_TYPE.
   const zeroDEEP = tx.moveCall({
     target: '0x0000000000000000000000000000000000000000000000000000000000000002::coin::zero',
-    typeArguments: [CONFIG.DEEP_TYPE],
+    typeArguments: [`0x${CONFIG.DEEP_TYPE}`],
     arguments: [],
   });
 
@@ -537,7 +555,7 @@ async function runTamperedRecipient(client) {
   const tx = buildSwapPtb(verdict, { intentExpiryMs, recipient: attackerAddress });
   const r = await simulate(client, tx);
   // Expected: EInvalidVerdict — recipient in preimage doesn't match PTB arg.
-  assertAbortContains(r, 'tamper', '');
+  assertAborts(r, 'tamper');
   console.log('✓ [tamper] Correctly rejected (recipient tampering → hash mismatch)');
 }
 

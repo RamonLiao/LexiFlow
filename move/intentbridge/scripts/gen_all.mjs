@@ -160,7 +160,16 @@ function genTestnetVerdict(o = TESTNET) {
 }
 
 if (process.argv.includes('--testnet')) {
-  console.log(JSON.stringify(genTestnetVerdict(), null, 2));
+  // Env-var coupling with e2e_testnet_swap.mjs:
+  //   TESTNET_NONCE            — on-chain policy.next_seq read by the e2e script
+  //   TESTNET_INTENT_EXPIRY_MS — Date.now() + 60_000 set by the e2e script
+  // When unset, falls back to the TESTNET placeholder values.
+  const overrides = {};
+  if (process.env.TESTNET_NONCE !== undefined)
+    overrides.nonce = BigInt(process.env.TESTNET_NONCE);
+  if (process.env.TESTNET_INTENT_EXPIRY_MS !== undefined)
+    overrides.intentExpiryMs = BigInt(process.env.TESTNET_INTENT_EXPIRY_MS);
+  console.log(JSON.stringify(genTestnetVerdict({ ...TESTNET, ...overrides }), null, 2));
 } else {
   console.log('// --- paste into router_swap_tests.move ---');
   console.log(`enclave_pk     = ${hx(enclavePk)}`);
