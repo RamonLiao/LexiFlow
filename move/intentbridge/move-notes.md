@@ -165,3 +165,17 @@ are upgrade-incompatible. receipt/router were the LAST modules; all schemas
 **Throughput note (architect finding B🟡):** guardian hot path `&mut` writes the
 shared-registry consumed-set → global swap serialization ceiling. nonce already
 makes each hash unique, so consumed-set is belt-and-suspenders; MVP accepts it.
+
+---
+
+## router_deepbook review chain — 2026-06-17
+
+- **Security:** 0 exploitable issues. move-code-quality + sui-security-guard + sui-red-team all clean on router_deepbook.move; 5 money-path attack vectors (direction confusion, leftover redirect, fee-coin substitution, nonce/replay, expiry bypass) all DEFENDED.
+
+- **INVARIANT to preserve under refactor:** `bump_seq` MUST stay LAST and guardian replay-consume MUST stay atomic within the swap tx. The whole tx is all-or-nothing; if a future refactor moved `bump_seq` before `finalize` or made `consume` non-atomic, nonce N could be permanently burned. The `// LAST` comment encodes this.
+
+- **`max_slippage_bps` binding scope:** `max_slippage_bps` is bound into the signed `intent_hash` but has NO on-chain enforcement; on-chain slippage protection is solely `min_out` (router_swap.move `finalize`). The bps field is for off-chain/enclave accounting only. (Auditor will ask — documented here.)
+
+- **Operational risk (out of scope for swap logic, raise before mainnet):** testnet guardian uses `rotation_delay_ms=0` and a single AdminCap → compromised admin key can instantly re-point the trust root and sign arbitrary PASS verdicts. Mainnet MUST use multisig AdminCap + non-zero `rotation_delay_ms`.
+
+- **Rejected review finding (kept for traceability):** move-code-quality suggested `transfer::public_transfer(c,sender)` → method syntax `c.public_transfer(sender)`. REJECTED — router_swap.move:151 already uses the free-function form; conformance to existing codebase convention wins (CLAUDE Rule 11).

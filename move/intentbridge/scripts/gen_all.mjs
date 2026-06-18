@@ -94,10 +94,88 @@ function emit(label, { decision = 0, amountIn = AMOUNT_IN, nonce = 0n } = {}) {
   console.log(`signature    = ${hx(sig)}`);
 }
 
-console.log('// --- paste into router_swap_tests.move ---');
-console.log(`enclave_pk     = ${hx(enclavePk)}`);
-console.log(`risk_card_hash = ${hx(RISK_CARD_HASH)}`);
-console.log(`// issued_ms=${ISSUED_MS} expiry_ms=${EXPIRY_MS} enclave_ver=${ENCLAVE_VER}`);
-emit('PASS', {});
-emit('BLOCK', { decision: 1 });
-emit('ZERO_AMOUNT', { amountIn: 0n });
+// --- Testnet vector ---------------------------------------------------------
+// Fill these for the chosen testnet pool. Coin type strings are the canonical
+// `type_name` form WITHOUT leading 0x for the std part, matching Move's
+// `type_name::with_defining_ids` output (verify by logging it on-chain once).
+const TESTNET = {
+  // EXAMPLE — replace with the chosen pool's real values before running e2e:
+  typeIn:  '0x...::sui::SUI',        // TIn
+  typeOut: '0x...::usdc::USDC',      // TOut
+  sender:  '0x0000000000000000000000000000000000000000000000000000000000000000',
+  recipient: '0x0000000000000000000000000000000000000000000000000000000000000000',
+  amountIn: 1_000_000n,
+  minOut: 0n,
+  maxSlippageBps: 100,
+  intentExpiryMs: 0n,   // set to a real future ms at runtime
+  nonce: 0n,            // = policy.next_seq read on-chain
+  schemeVer: 1,
+};
+
+function bcsIntentPreimage(o) {
+  return IntentPreimage.serialize({
+    scheme_ver: o.schemeVer,
+    sender: o.sender,
+    type_in: o.typeIn,
+    type_out: o.typeOut,
+    amount_in: o.amountIn,
+    min_out: o.minOut,
+    recipient: o.recipient,
+    max_slippage_bps: o.maxSlippageBps,
+    intent_expiry_ms: o.intentExpiryMs,
+    nonce: o.nonce,
+  }).toBytes();
+}
+
+function blake2b256(bytes) {
+  return blake2b(bytes, { dkLen: 32 });
+}
+
+function genTestnetVerdict(o = TESTNET) {
+  const hash = blake2b256(bcsIntentPreimage(o)); // same encoder as unit vectors
+  const issuedMs = o.issuedMs !== undefined ? o.issuedMs : ISSUED_MS;
+  const expiryMs = o.expiryMs !== undefined ? o.expiryMs : EXPIRY_MS;
+  const decision = o.decision !== undefined ? o.decision : 0;
+  const severity = o.severity !== undefined ? o.severity : SEVERITY;
+  const riskCardHash = o.riskCardHash !== undefined ? o.riskCardHash : RISK_CARD_HASH;
+  const checksBitmap = o.checksBitmap !== undefined ? o.checksBitmap : CHECKS_BITMAP;
+  const enclaveVer = o.enclaveVer !== undefined ? o.enclaveVer : ENCLAVE_VER;
+
+  const verdict = {
+    intent_hash: Array.from(hash), decision, severity,
+    risk_card_hash: Array.from(riskCardHash), checks_bitmap: checksBitmap,
+    issued_ms: issuedMs, expiry_ms: expiryMs, enclave_ver: enclaveVer,
+  };
+  const msgBytes = IntentMessage.serialize({
+    intent: SCOPE, timestamp_ms: issuedMs, payload: verdict,
+  }).toBytes();
+  const sig = ed25519.sign(msgBytes, ENCLAVE_SEED); // sign the full wrapper
+
+  return {
+    intentHash: Buffer.from(hash).toString('hex'), signature: Buffer.from(sig).toString('hex'),
+    decision, severity,
+    riskCardHash: Buffer.from(riskCardHash).toString('hex'),
+    checksBitmap, issuedMs: issuedMs.toString(), expiryMs: expiryMs.toString(), enclaveVer: enclaveVer.toString(),
+  };
+}
+
+if (process.argv.includes('--testnet')) {
+  // Env-var coupling with e2e_testnet_swap.mjs:
+  //   TESTNET_NONCE            — on-chain policy.next_seq read by the e2e script
+  //   TESTNET_INTENT_EXPIRY_MS — Date.now() + 60_000 set by the e2e script
+  // When unset, falls back to the TESTNET placeholder values.
+  const overrides = {};
+  if (process.env.TESTNET_NONCE !== undefined)
+    overrides.nonce = BigInt(process.env.TESTNET_NONCE);
+  if (process.env.TESTNET_INTENT_EXPIRY_MS !== undefined)
+    overrides.intentExpiryMs = BigInt(process.env.TESTNET_INTENT_EXPIRY_MS);
+  console.log(JSON.stringify(genTestnetVerdict({ ...TESTNET, ...overrides }), null, 2));
+} else {
+  console.log('// --- paste into router_swap_tests.move ---');
+  console.log(`enclave_pk     = ${hx(enclavePk)}`);
+  console.log(`risk_card_hash = ${hx(RISK_CARD_HASH)}`);
+  console.log(`// issued_ms=${ISSUED_MS} expiry_ms=${EXPIRY_MS} enclave_ver=${ENCLAVE_VER}`);
+  emit('PASS', {});
+  emit('BLOCK', { decision: 1 });
+  emit('ZERO_AMOUNT', { amountIn: 0n });
+}
