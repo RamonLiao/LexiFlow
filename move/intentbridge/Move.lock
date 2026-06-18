@@ -25,8 +25,8 @@ deps = { std = "MoveStdlib", sui = "Sui", token = "token" }
 [pinned.testnet.intentbridge]
 source = { root = true }
 use_environment = "testnet"
-manifest_digest = "3BBC629D2F1C632BBFD2A3F45F5C528AD55088A95063EB1E4B5ED26DDDC40432"
-deps = { deepbook = "deepbook", std = "MoveStdlib", sui = "Sui" }
+manifest_digest = "9C66AD7F27C1E549BA03A34F1F73240CA3EC49BFB34B83E34721B6FB9FB95E30"
+deps = { deepbook = "deepbook", std = "MoveStdlib", sui = "Sui", token = "token" }
 
 [pinned.testnet.token]
 source = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/token", rev = "c44689d2a7732638f1c994e6ab2c473bd8138904" }

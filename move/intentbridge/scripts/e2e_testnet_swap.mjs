@@ -484,7 +484,7 @@ async function runReplay(client) {
  * NOTE: Creating a zero Coin<DEEP> on-chain requires `coin::zero<DEEP>()` which
  * would need to be constructed in the PTB. Here we pass the existing DEEP coin
  * object but document that a zero-value coin can be constructed in PTB via:
- *   const zeroDEEP = tx.moveCall({ target: '0x2::coin::zero', typeArguments: [DEEP_TYPE] });
+ *   const zeroDEEP = tx.moveCall({ target: '0x2::coin::zero', typeArguments: [`0x${CONFIG.DEEP_TYPE}`] });
  */
 async function runZeroDeep(client) {
   console.log('\n=== MODE: zero-deep (monkey) ===');
