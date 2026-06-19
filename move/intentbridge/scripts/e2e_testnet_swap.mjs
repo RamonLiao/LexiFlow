@@ -34,17 +34,17 @@
 // ---------------------------------------------------------------------------
 const CONFIG = {
   // Your published IntentBridge package on testnet.
-  PACKAGE_ID: 'PLACEHOLDER_PACKAGE_ID',
+  PACKAGE_ID: '0x127588109839c98b5a5a3af48ef40f80806d3af1e0d46f5d2dd8a0d6ffe3ce45',
 
   // Shared object IDs created during `sui client publish`.
   // initialSharedVersion is auto-resolved via client.resolveTransactionPlugin().
-  REGISTRY_ID:       'PLACEHOLDER_REGISTRY_ID',        // GuardianRegistry (shared, mut)
-  ENCLAVE_ID:        'PLACEHOLDER_ENCLAVE_ID',          // Enclave<GuardianWitness> (shared, immut)
+  REGISTRY_ID:       '0x0779aa2e1495b39f18d8be0d0fb1786df8bdabc6775215deb92c59d3056fa99f',        // GuardianRegistry (shared, mut)
+  ENCLAVE_ID:        '0x03cdb48063b00a227464088499fd7f57bf433a50472accc9777fe2fcf27d5f6b',          // Enclave<GuardianWitness> (shared, immut)
   // ENCLAVE_CONFIG_ID intentionally omitted — swap_base_to_quote does not take it as an arg.
 
   // Owned objects held by the SENDER wallet.
-  POLICY_ID:     'PLACEHOLDER_POLICY_ID',       // IntentPolicy (owned, mut)
-  POLICY_CAP_ID: 'PLACEHOLDER_POLICY_CAP_ID',  // PolicyCap (owned, not used here)
+  POLICY_ID:     '0x06aedc06394f9cae77736f69bc7ad59fc4631426580d0b5c5fcafaf4d9e521ae',       // IntentPolicy (owned, mut)
+  POLICY_CAP_ID: '0xef8c592be34c44f76f4871a0db422fc6021eeac468b35efc1de67b763369d57e',  // PolicyCap (owned, not used here)
 
   // DeepBook SUI/DBUSDC pool on testnet (from @mysten/deepbook-v3 testnetPools).
   // Pool address taken from the DeepBook SDK: testnetPools.SUI_DBUSDC.address
@@ -65,20 +65,22 @@ const CONFIG = {
   DEEP_TYPE: '36dbef866a1d62bf7328989a10fb2f07d769f4ee587c0de4a0a256e57e0a58a8::deep::DEEP',
 
   // The wallet address that holds the policy and coin_in.
-  SENDER:    'PLACEHOLDER_SENDER_ADDRESS',
-  RECIPIENT: 'PLACEHOLDER_RECIPIENT_ADDRESS',
+  SENDER:    '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c',
+  RECIPIENT: '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c',
 
   // Coin object IDs held by SENDER to supply as inputs.
-  COIN_IN_OBJECT_ID: 'PLACEHOLDER_COIN_IN_OBJECT_ID',  // Coin<Base> (SUI, e.g. from faucet)
-  DEEP_COIN_OBJECT_ID: 'PLACEHOLDER_DEEP_COIN_OBJECT_ID', // Coin<DEEP> (0 or small amount is fine)
+  COIN_IN_OBJECT_ID: '0x09958ff53f47c1c43316c5ef0954ceb0ac8d5de8baafcc73fc12a5d27da12cb5',  // Coin<Base> (SUI, e.g. from faucet)
+  DEEP_COIN_OBJECT_ID: '0x09958ff53f47c1c43316c5ef0954ceb0ac8d5de8baafcc73fc12a5d27da12cb5', // Coin<DEEP> (0 or small amount is fine)
 
   // Swap parameters.
   AMOUNT_IN:        1_000_000n,   // base units of Base coin (1 SUI = 1_000_000_000)
   MIN_OUT:          0n,           // 0 = accept any output; set higher to test ESlippage
   MAX_SLIPPAGE_BPS: 100,          // 1 %
 
-  // gRPC endpoint for testnet.
-  GRPC_NETWORK: 'testnet',        // passed to SuiGrpcClient({network})
+  // gRPC endpoint for testnet. SuiGrpcClient needs an explicit baseUrl;
+  // {network} alone leaves the transport URL undefined (verified on first run).
+  GRPC_NETWORK: 'testnet',
+  GRPC_BASE_URL: 'https://fullnode.testnet.sui.io:443',
 };
 
 // ---------------------------------------------------------------------------
@@ -196,8 +198,16 @@ function buildSwapPtb(verdict, {
 
   // Owned objects: just pass by object ID; Transaction resolves to the correct ref.
   const policy   = tx.object(CONFIG.POLICY_ID);       // owned, &mut
-  const coinIn   = tx.object(coinInObjectId);          // owned, Coin<Base>
-  const deepCoin = tx.object(deepCoinObjectId);        // owned, Coin<DEEP>
+  // coin_in MUST have value == AMOUNT_IN (the signed preimage binds amount_in =
+  // coin::value(coin_in)). Base is SUI, so split exactly AMOUNT_IN off the gas coin
+  // — no pre-existing 0.001 SUI coin needed, repeatable. (coinInObjectId unused.)
+  const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(CONFIG.AMOUNT_IN)]); // Coin<SUI>
+  // DEEP fee via input-fee path: a zero DEEP coin, no DEEP holding required.
+  const deepCoin = tx.moveCall({
+    target: '0x0000000000000000000000000000000000000000000000000000000000000002::coin::zero',
+    typeArguments: [`0x${CONFIG.DEEP_TYPE}`],
+  }); // Coin<DEEP> (zero)
+  void deepCoinObjectId; // retained for signature compat; unused (zero-DEEP path)
 
   // Shared objects referenced by ID only — initialSharedVersion auto-resolved by
   // client.resolveTransactionPlugin() added in simulate().
@@ -389,7 +399,7 @@ async function runWrongDirection(client) {
   tx.setGasBudget(50_000_000);
 
   const policy   = tx.object(CONFIG.POLICY_ID);
-  const coinIn   = tx.object(CONFIG.COIN_IN_OBJECT_ID);
+  const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(CONFIG.AMOUNT_IN)]); // exact AMOUNT_IN off gas
   const deepCoin = tx.object(CONFIG.DEEP_COIN_OBJECT_ID);
   // Shared objects by ID only — initialSharedVersion auto-resolved by resolveTransactionPlugin.
   const reg     = tx.object(CONFIG.REGISTRY_ID);
@@ -497,7 +507,7 @@ async function runZeroDeep(client) {
   tx.setGasBudget(50_000_000);
 
   const policy   = tx.object(CONFIG.POLICY_ID);
-  const coinIn   = tx.object(CONFIG.COIN_IN_OBJECT_ID);
+  const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(CONFIG.AMOUNT_IN)]); // exact AMOUNT_IN off gas
   // Shared objects by ID only — initialSharedVersion auto-resolved by resolveTransactionPlugin.
   const reg     = tx.object(CONFIG.REGISTRY_ID);
   const enclave = tx.object(CONFIG.ENCLAVE_ID);
@@ -573,7 +583,7 @@ async function main() {
     return idx >= 0 ? process.argv[idx + 1] : 'happy-path';
   })();
 
-  const client = new SuiGrpcClient({ network: CONFIG.GRPC_NETWORK });
+  const client = new SuiGrpcClient({ network: CONFIG.GRPC_NETWORK, baseUrl: CONFIG.GRPC_BASE_URL });
   console.log(`IntentBridge E2E driver — mode: ${mode} — network: ${CONFIG.GRPC_NETWORK}`);
 
   switch (mode) {

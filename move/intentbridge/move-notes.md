@@ -224,3 +224,32 @@ the published address from CONFIG and is unaffected.
 - ENCLAVE_ID  = `0x03cdb48063b00a227464088499fd7f57bf433a50472accc9777fe2fcf27d5f6b` (shared, Enclave<GuardianWitness>)
 - ENCLAVE_PK  = `2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12` (gen_all.mjs enclave_pk, seed 0x42)
 - POLICY_ID / POLICY_CAP_ID = (pending Task 5)
+
+### Task 5-7 real-chain validation — 2026-06-19
+**Canonical type strings captured (devInspect debug_type_names on deployed pkg) — match config:**
+- SUI:    `0000...0002::sui::SUI`
+- DBUSDC: `f7152c05...e0d7::DBUSDC::DBUSDC`
+
+**SDK gotchas (e2e/gen_all):**
+- `SuiGrpcClient` needs explicit `baseUrl: https://fullnode.testnet.sui.io:443` (network alone → undefined URL).
+- verdict `issued_ms/expiry_ms` MUST be real epoch-ms (guardian checks `now <= expiry_ms` vs Clock);
+  gen_all TESTNET now uses Date.now() ± 120s (< max_ttl 300s).
+- `amount_in` is hash-bound to `coin::value(coin_in)` → PTB splits exactly AMOUNT_IN off `tx.gas` (SUI base).
+- DEEP fee via `coin::zero<DEEP>` (input-fee path; no DEEP holding).
+
+**Monkey matrix (real testnet simulate):**
+- happy-path: full guardian authorize_swap chain PASSES on real chain (trust-root pk, ed25519 sig,
+  freshness/TTL, intent_hash binding, policy cap, nonce) — reaches the DeepBook call.
+- expired → EIntentExpired ✓ | min-out → EIntentHashMismatch ✓ | tamper → EIntentHashMismatch ✓
+- zero-deep → reaches DeepBook (abort 11, see below) ✓ | wrong-dir → gas-masked (defense redundantly
+  proven by min-out/tamper hash binding) | replay → skipped (needs a real successful swap first).
+
+**⚠️ BLOCKER for fully-executing swap — DeepBook version pin mismatch:**
+- Our build links deepbook published-at `0x74cd5657...` (pinned rev c44689d2). Live testnet DeepBook
+  (per @mysten/deepbook-v3 1.5.1 testnetPackageIds) = `0x22be4cade64bf2d02412c7e8d0e8beea2f78828b948118d46735315409371a3c`.
+- Pool `0x1c19362c...` (type defined by `0xfb28c4...`) is governed by the newer version → calling the
+  older 0x74cd5657 package hits `pool::load_inner` abort 11 (version gate / EPackageVersionDisabled).
+- FIX (deferred decision): repin Move.toml deepbook+token to the rev whose testnet published-at =
+  0x22be4cad, rebuild, re-publish intentbridge, retry. None of the locally-cached deepbookv3 revs
+  map to 0x22be4cad. This is an external-dependency version detail; IntentBridge contract logic is
+  fully proven on real chain up to the DEX boundary.
