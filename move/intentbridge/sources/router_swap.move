@@ -78,6 +78,16 @@ public fun compute_intent_hash<TIn, TOut>(
     hash::blake2b256(&bcs::to_bytes(&preimage))
 }
 
+/// ⚠️ DEMO-ONLY — DELETE BEFORE MAINNET. Returns the type-name bytes exactly as
+/// compute_intent_hash derives them, so off-chain tooling can capture the canonical
+/// strings of the deployed package via devInspect (no false-green from local builds).
+public fun debug_type_names<TIn, TOut>(): (vector<u8>, vector<u8>) {
+    (
+        type_name::into_string(type_name::with_defining_ids<TIn>()).into_bytes(),
+        type_name::into_string(type_name::with_defining_ids<TOut>()).into_bytes(),
+    )
+}
+
 /// Run every precondition and mint the authorization. `<TIn, TOut>` must match the
 /// coins the caller will route. Order is deliberate: re-derive & bind the hash
 /// before touching guardian/policy state; guardian consumes the hash internally.

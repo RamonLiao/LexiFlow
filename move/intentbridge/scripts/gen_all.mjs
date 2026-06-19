@@ -98,18 +98,26 @@ function emit(label, { decision = 0, amountIn = AMOUNT_IN, nonce = 0n } = {}) {
 // Fill these for the chosen testnet pool. Coin type strings are the canonical
 // `type_name` form WITHOUT leading 0x for the std part, matching Move's
 // `type_name::with_defining_ids` output (verify by logging it on-chain once).
+// Real-time verdict freshness window. guardian.assert_valid_verdict checks
+// `now <= expiry_ms` against the on-chain Clock, so issued/expiry MUST be real
+// epoch-ms (the old 1000/2000 unit-test values are ancient → EVerdictExpired).
+// Window 120s < max_ttl_ms (300000). Recomputed each gen_all invocation.
+const _NOW = BigInt(Date.now());
 const TESTNET = {
-  // EXAMPLE — replace with the chosen pool's real values before running e2e:
-  typeIn:  '0x...::sui::SUI',        // TIn
-  typeOut: '0x...::usdc::USDC',      // TOut
-  sender:  '0x0000000000000000000000000000000000000000000000000000000000000000',
-  recipient: '0x0000000000000000000000000000000000000000000000000000000000000000',
-  amountIn: 1_000_000n,
+  // Canonical type_name::with_defining_ids strings of the deployed package,
+  // captured via devInspect of router_swap::debug_type_names (Task 5). No 0x.
+  typeIn:  '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI',                 // SUI (base)
+  typeOut: 'f7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC',           // DBUSDC (quote)
+  sender:  '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c',
+  recipient: '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c', // = sender (empty whitelist)
+  amountIn: 1_000_000n,   // 0.001 SUI; coin_in is split to exactly this in the PTB
   minOut: 0n,
   maxSlippageBps: 100,
-  intentExpiryMs: 0n,   // set to a real future ms at runtime
-  nonce: 0n,            // = policy.next_seq read on-chain
+  intentExpiryMs: 0n,   // overridden by env TESTNET_INTENT_EXPIRY_MS at runtime
+  nonce: 0n,            // overridden by env TESTNET_NONCE (= policy.next_seq on-chain)
   schemeVer: 1,
+  issuedMs: _NOW,
+  expiryMs: _NOW + 120_000n,
 };
 
 function bcsIntentPreimage(o) {

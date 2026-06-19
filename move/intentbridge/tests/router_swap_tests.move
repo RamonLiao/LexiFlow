@@ -230,3 +230,11 @@ fun min_out_exact_boundary_passes() {
     // output exactly == min_out (900_000) is inclusive → passes.
     exec(2_000_000, vector[], intent_hash(), 0, sig_pass(), 1_000_000, RECIPIENT, 900_000, false);
 }
+
+#[test]
+fun debug_type_names_matches_compute() {
+    let (tin, tout) = intentbridge::router_swap::debug_type_names<TIN, TOUT>();
+    // TIN/TOUT are the existing test witness types in this file.
+    assert!(tin == b"0000000000000000000000000000000000000000000000000000000000000000::router_swap_tests::TIN", 200);
+    assert!(tout == b"0000000000000000000000000000000000000000000000000000000000000000::router_swap_tests::TOUT", 201);
+}

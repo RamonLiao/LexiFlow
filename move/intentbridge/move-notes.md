@@ -179,3 +179,77 @@ makes each hash unique, so consumed-set is belt-and-suspenders; MVP accepts it.
 - **Operational risk (out of scope for swap logic, raise before mainnet):** testnet guardian uses `rotation_delay_ms=0` and a single AdminCap → compromised admin key can instantly re-point the trust root and sign arbitrary PASS verdicts. Mainnet MUST use multisig AdminCap + non-zero `rotation_delay_ms`.
 
 - **Rejected review finding (kept for traceability):** move-code-quality suggested `transfer::public_transfer(c,sender)` → method syntax `c.public_transfer(sender)`. REJECTED — router_swap.move:151 already uses the free-function form; conformance to existing codebase convention wins (CLAUDE Rule 11).
+
+---
+
+## Task 7 deploy IDs (testnet) — 2026-06-19
+
+**Re-published (FRESH)** digest `FeKgNdcuZSCRDnVrhS8D3xZmD54v2egVtUXnxWmSgRxw`, status success. CLI 1.73.1.
+
+> ⚠️ First publish (`0x3b2bec…`, digest `bduprVtC…`) is VOID: it was built from the pre-fix
+> `register_enclave_demo` that RETURNED a key-only `Enclave` (no `store`) — a PTB cannot
+> share/transfer it, so no enclave could be registered. Fixed (commit 4eb5710: share
+> internally). Public-fn signature change is upgrade-incompatible → fresh re-publish. The
+> abandoned pkg/cap/config under `0x3b2bec…` are dead (testnet gas only).
+
+- `PACKAGE_ID`   = `0x127588109839c98b5a5a3af48ef40f80806d3af1e0d46f5d2dd8a0d6ffe3ce45`
+- `ADMIN_CAP_ID` = `0x8bae5dc7ceb39ec6cdd5469865bcdc95ad1f1f8307da919317f30a3c51b5826e` (owned by sender)
+- `UPGRADE_CAP`  = `0xf6790b5cdf13117c152c30e1018f87377fd2c34ae22b9391eb958cfc43c50752` (owned)
+- `REGISTRY_ID`  = `0x0779aa2e1495b39f18d8be0d0fb1786df8bdabc6775215deb92c59d3056fa99f` (shared, initial_shared_version 908623101)
+- SENDER = `0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c`
+
+Registry post-bootstrap (trust root pinned): `approved_pubkey` = `IVL40Zt5...` (base64; = 0x42-seed
+pk `2152f8d1...db12`), `approved_config_version=0`, `intent_scope=7`, `max_ttl_ms=300000`,
+`rotation_delay_ms=0`, `paused=false`.
+
+CLI `sui client object --json` field shape: `content.<field>` (NOT content.fields.<field>).
+
+**⚠️ Post-publish unit-test gotcha:** `sui client publish` writes `Published.toml` (`[published.testnet]
+published-at=...`). Once present, `sui move build/test` resolves the `intentbridge` named address to
+the published id instead of `0x0`, so the 0x0-hardcoded unit-test vectors fail (9 router_swap_tests,
+abort 200 / EIntentHashMismatch). To run the unit suite green (52/52) move `Published.toml` aside
+first: `mv Published.toml /tmp/ && sui move test && mv /tmp/Published.toml .`. The e2e/real swap uses
+the published address from CONFIG and is unaffected.
+
+### ⚠️ MAINNET CHECKLIST (demo backdoor on-chain as of this publish)
+- [ ] DELETE `enclave::register_enclave_demo` + `router_swap::debug_type_names` + their tests
+      before mainnet — must be a FRESH mainnet publish, NOT `sui client upgrade`
+      (upgrade can't remove a public fun).
+- [ ] mainnet trust root via real `register_enclave` (Nitro attestation).
+- [ ] AdminCap → Sui native multisig; `rotation_delay_ms` > 0.
+
+### Setup IDs (Task 4 done; policy filled by Task 5)
+- CAP_ID      = `0xaabd20a9767eee64ac322d5a328783caf02099d22f617d101d7323e8d6de0efd` (owned, Cap<GuardianWitness>)
+- CONFIG_ID   = `0x33738f3636746fa65466e60e672dacf3ff3d768a95813b227f4a69ac60070b79` (shared, EnclaveConfig)
+- ENCLAVE_ID  = `0x03cdb48063b00a227464088499fd7f57bf433a50472accc9777fe2fcf27d5f6b` (shared, Enclave<GuardianWitness>)
+- ENCLAVE_PK  = `2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12` (gen_all.mjs enclave_pk, seed 0x42)
+- POLICY_ID / POLICY_CAP_ID = (pending Task 5)
+
+### Task 5-7 real-chain validation — 2026-06-19
+**Canonical type strings captured (devInspect debug_type_names on deployed pkg) — match config:**
+- SUI:    `0000...0002::sui::SUI`
+- DBUSDC: `f7152c05...e0d7::DBUSDC::DBUSDC`
+
+**SDK gotchas (e2e/gen_all):**
+- `SuiGrpcClient` needs explicit `baseUrl: https://fullnode.testnet.sui.io:443` (network alone → undefined URL).
+- verdict `issued_ms/expiry_ms` MUST be real epoch-ms (guardian checks `now <= expiry_ms` vs Clock);
+  gen_all TESTNET now uses Date.now() ± 120s (< max_ttl 300s).
+- `amount_in` is hash-bound to `coin::value(coin_in)` → PTB splits exactly AMOUNT_IN off `tx.gas` (SUI base).
+- DEEP fee via `coin::zero<DEEP>` (input-fee path; no DEEP holding).
+
+**Monkey matrix (real testnet simulate):**
+- happy-path: full guardian authorize_swap chain PASSES on real chain (trust-root pk, ed25519 sig,
+  freshness/TTL, intent_hash binding, policy cap, nonce) — reaches the DeepBook call.
+- expired → EIntentExpired ✓ | min-out → EIntentHashMismatch ✓ | tamper → EIntentHashMismatch ✓
+- zero-deep → reaches DeepBook (abort 11, see below) ✓ | wrong-dir → gas-masked (defense redundantly
+  proven by min-out/tamper hash binding) | replay → skipped (needs a real successful swap first).
+
+**⚠️ BLOCKER for fully-executing swap — DeepBook version pin mismatch:**
+- Our build links deepbook published-at `0x74cd5657...` (pinned rev c44689d2). Live testnet DeepBook
+  (per @mysten/deepbook-v3 1.5.1 testnetPackageIds) = `0x22be4cade64bf2d02412c7e8d0e8beea2f78828b948118d46735315409371a3c`.
+- Pool `0x1c19362c...` (type defined by `0xfb28c4...`) is governed by the newer version → calling the
+  older 0x74cd5657 package hits `pool::load_inner` abort 11 (version gate / EPackageVersionDisabled).
+- FIX (deferred decision): repin Move.toml deepbook+token to the rev whose testnet published-at =
+  0x22be4cad, rebuild, re-publish intentbridge, retry. None of the locally-cached deepbookv3 revs
+  map to 0x22be4cad. This is an external-dependency version detail; IntentBridge contract logic is
+  fully proven on real chain up to the DEX boundary.
