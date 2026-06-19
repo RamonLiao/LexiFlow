@@ -184,18 +184,32 @@ makes each hash unique, so consumed-set is belt-and-suspenders; MVP accepts it.
 
 ## Task 7 deploy IDs (testnet) — 2026-06-19
 
-**Publish** digest `bduprVtCXy6nBEEg1smh7LNEA4c4wKCdrF53E6AKRfV`, status success. CLI 1.73.1.
+**Re-published (FRESH)** digest `FeKgNdcuZSCRDnVrhS8D3xZmD54v2egVtUXnxWmSgRxw`, status success. CLI 1.73.1.
 
-- `PACKAGE_ID`   = `0x3b2bec2d06c0c20aad8055581cf6c215db0d3b5a555284ddc375261a4471712a`
-- `ADMIN_CAP_ID` = `0x2117baf2281fcd5010322c9b7e64c830c2d20cd498306eff3e3dba110e705ce3` (owned by sender)
-- `UPGRADE_CAP`  = `0x3e23268a0ca84250463f4c5488ac7c1767dd8276ba98df23a001fdefe706be03` (owned)
-- `REGISTRY_ID`  = `0xb91fa924f1bd394b8c3de2830eb7b95a41a175ad71e4de90d2e0a6f6f652697d` (shared, initial_shared_version 908623097)
+> ⚠️ First publish (`0x3b2bec…`, digest `bduprVtC…`) is VOID: it was built from the pre-fix
+> `register_enclave_demo` that RETURNED a key-only `Enclave` (no `store`) — a PTB cannot
+> share/transfer it, so no enclave could be registered. Fixed (commit 4eb5710: share
+> internally). Public-fn signature change is upgrade-incompatible → fresh re-publish. The
+> abandoned pkg/cap/config under `0x3b2bec…` are dead (testnet gas only).
+
+- `PACKAGE_ID`   = `0x127588109839c98b5a5a3af48ef40f80806d3af1e0d46f5d2dd8a0d6ffe3ce45`
+- `ADMIN_CAP_ID` = `0x8bae5dc7ceb39ec6cdd5469865bcdc95ad1f1f8307da919317f30a3c51b5826e` (owned by sender)
+- `UPGRADE_CAP`  = `0xf6790b5cdf13117c152c30e1018f87377fd2c34ae22b9391eb958cfc43c50752` (owned)
+- `REGISTRY_ID`  = `0x0779aa2e1495b39f18d8be0d0fb1786df8bdabc6775215deb92c59d3056fa99f` (shared, initial_shared_version 908623101)
 - SENDER = `0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c`
 
-Registry post-publish (fail-closed verified): `approved_pubkey` empty, `approved_config_version=0`,
-`intent_scope=7`, `max_ttl_ms=300000`, `rotation_delay_ms=0`, `paused=false`.
+Registry post-bootstrap (trust root pinned): `approved_pubkey` = `IVL40Zt5...` (base64; = 0x42-seed
+pk `2152f8d1...db12`), `approved_config_version=0`, `intent_scope=7`, `max_ttl_ms=300000`,
+`rotation_delay_ms=0`, `paused=false`.
 
 CLI `sui client object --json` field shape: `content.<field>` (NOT content.fields.<field>).
+
+**⚠️ Post-publish unit-test gotcha:** `sui client publish` writes `Published.toml` (`[published.testnet]
+published-at=...`). Once present, `sui move build/test` resolves the `intentbridge` named address to
+the published id instead of `0x0`, so the 0x0-hardcoded unit-test vectors fail (9 router_swap_tests,
+abort 200 / EIntentHashMismatch). To run the unit suite green (52/52) move `Published.toml` aside
+first: `mv Published.toml /tmp/ && sui move test && mv /tmp/Published.toml .`. The e2e/real swap uses
+the published address from CONFIG and is unaffected.
 
 ### ⚠️ MAINNET CHECKLIST (demo backdoor on-chain as of this publish)
 - [ ] DELETE `enclave::register_enclave_demo` + `router_swap::debug_type_names` + their tests
@@ -204,9 +218,9 @@ CLI `sui client object --json` field shape: `content.<field>` (NOT content.field
 - [ ] mainnet trust root via real `register_enclave` (Nitro attestation).
 - [ ] AdminCap → Sui native multisig; `rotation_delay_ms` > 0.
 
-### Setup IDs (filled by Task 4-5)
-- CAP_ID      = (pending)
-- CONFIG_ID   = (pending)
-- ENCLAVE_ID  = (pending)
-- ENCLAVE_PK  = (pending — gen_all.mjs enclave_pk, seed 0x42)
-- POLICY_ID / POLICY_CAP_ID = (pending)
+### Setup IDs (Task 4 done; policy filled by Task 5)
+- CAP_ID      = `0xaabd20a9767eee64ac322d5a328783caf02099d22f617d101d7323e8d6de0efd` (owned, Cap<GuardianWitness>)
+- CONFIG_ID   = `0x33738f3636746fa65466e60e672dacf3ff3d768a95813b227f4a69ac60070b79` (shared, EnclaveConfig)
+- ENCLAVE_ID  = `0x03cdb48063b00a227464088499fd7f57bf433a50472accc9777fe2fcf27d5f6b` (shared, Enclave<GuardianWitness>)
+- ENCLAVE_PK  = `2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12` (gen_all.mjs enclave_pk, seed 0x42)
+- POLICY_ID / POLICY_CAP_ID = (pending Task 5)
