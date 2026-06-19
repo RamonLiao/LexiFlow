@@ -111,7 +111,7 @@ public fun register_enclave<T>(
 /// testnet. `Cap`-gated to match `register_enclave`'s trust assumption (whoever
 /// holds the valid Cap chooses the key); strictly WEAKER than `register_enclave`
 /// (no attestation proves the key ran the approved code). Mirrors `register_enclave`
-/// by shares the Enclave internally (like register_enclave) rather than returning it —
+/// by sharing the Enclave internally rather than returning it —
 /// `Enclave<T>` has `key` only (no `store`), so PTB callers cannot
 /// `public_share_object` it. Sui upgrade compatibility forbids removing a public fun,
 /// so removal MUST be a fresh mainnet publish.
