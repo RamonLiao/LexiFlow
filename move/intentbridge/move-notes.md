@@ -179,3 +179,34 @@ makes each hash unique, so consumed-set is belt-and-suspenders; MVP accepts it.
 - **Operational risk (out of scope for swap logic, raise before mainnet):** testnet guardian uses `rotation_delay_ms=0` and a single AdminCap → compromised admin key can instantly re-point the trust root and sign arbitrary PASS verdicts. Mainnet MUST use multisig AdminCap + non-zero `rotation_delay_ms`.
 
 - **Rejected review finding (kept for traceability):** move-code-quality suggested `transfer::public_transfer(c,sender)` → method syntax `c.public_transfer(sender)`. REJECTED — router_swap.move:151 already uses the free-function form; conformance to existing codebase convention wins (CLAUDE Rule 11).
+
+---
+
+## Task 7 deploy IDs (testnet) — 2026-06-19
+
+**Publish** digest `bduprVtCXy6nBEEg1smh7LNEA4c4wKCdrF53E6AKRfV`, status success. CLI 1.73.1.
+
+- `PACKAGE_ID`   = `0x3b2bec2d06c0c20aad8055581cf6c215db0d3b5a555284ddc375261a4471712a`
+- `ADMIN_CAP_ID` = `0x2117baf2281fcd5010322c9b7e64c830c2d20cd498306eff3e3dba110e705ce3` (owned by sender)
+- `UPGRADE_CAP`  = `0x3e23268a0ca84250463f4c5488ac7c1767dd8276ba98df23a001fdefe706be03` (owned)
+- `REGISTRY_ID`  = `0xb91fa924f1bd394b8c3de2830eb7b95a41a175ad71e4de90d2e0a6f6f652697d` (shared, initial_shared_version 908623097)
+- SENDER = `0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c`
+
+Registry post-publish (fail-closed verified): `approved_pubkey` empty, `approved_config_version=0`,
+`intent_scope=7`, `max_ttl_ms=300000`, `rotation_delay_ms=0`, `paused=false`.
+
+CLI `sui client object --json` field shape: `content.<field>` (NOT content.fields.<field>).
+
+### ⚠️ MAINNET CHECKLIST (demo backdoor on-chain as of this publish)
+- [ ] DELETE `enclave::register_enclave_demo` + `router_swap::debug_type_names` + their tests
+      before mainnet — must be a FRESH mainnet publish, NOT `sui client upgrade`
+      (upgrade can't remove a public fun).
+- [ ] mainnet trust root via real `register_enclave` (Nitro attestation).
+- [ ] AdminCap → Sui native multisig; `rotation_delay_ms` > 0.
+
+### Setup IDs (filled by Task 4-5)
+- CAP_ID      = (pending)
+- CONFIG_ID   = (pending)
+- ENCLAVE_ID  = (pending)
+- ENCLAVE_PK  = (pending — gen_all.mjs enclave_pk, seed 0x42)
+- POLICY_ID / POLICY_CAP_ID = (pending)
