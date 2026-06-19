@@ -105,6 +105,30 @@ public fun register_enclave<T>(
     transfer::share_object(enclave);
 }
 
+/// ⚠️⚠️⚠️ DEMO-ONLY — DELETE BEFORE MAINNET (fresh publish, NOT upgrade) ⚠️⚠️⚠️
+/// Builds an `Enclave<T>` from a chosen pubkey, bypassing Nitro attestation, so a
+/// known-key off-chain signer can be approved as the guardian trust root on
+/// testnet. `Cap`-gated to match `register_enclave`'s trust assumption (whoever
+/// holds the valid Cap chooses the key); strictly WEAKER than `register_enclave`
+/// (no attestation proves the key ran the approved code). Diverges from
+/// `register_enclave` by RETURNING the Enclave (caller shares it) rather than
+/// sharing internally. Sui upgrade compatibility forbids removing a public fun, so
+/// removal MUST be a fresh mainnet publish.
+public fun register_enclave_demo<T>(
+    config: &EnclaveConfig<T>,
+    pubkey: vector<u8>,
+    cap: &Cap<T>,
+    ctx: &mut TxContext,
+): Enclave<T> {
+    cap.assert_is_valid_for_config(config);
+    Enclave<T> {
+        id: object::new(ctx),
+        pk: pubkey,
+        config_version: config.version,
+        owner: ctx.sender(),
+    }
+}
+
 public fun verify_signature<T, P: drop>(
     enclave: &Enclave<T>,
     intent_scope: u8,
@@ -223,6 +247,50 @@ public fun new_enclave_for_testing<T>(
 public struct SigningPayload has copy, drop {
     location: String,
     temperature: u64,
+}
+
+#[test_only]
+public struct DEMO_WITNESS has drop {}
+
+#[test]
+fun test_register_enclave_demo_sets_pk_and_version() {
+    let mut ctx = tx_context::dummy();
+    let cap = new_cap(DEMO_WITNESS {}, &mut ctx);
+    // build a config inline (same module → private fields accessible)
+    let config = EnclaveConfig<DEMO_WITNESS> {
+        id: object::new(&mut ctx),
+        name: b"demo".to_string(),
+        pcrs: Pcrs(vector[], vector[], vector[]),
+        capability_id: cap.id.to_inner(),
+        version: 0,
+    };
+    let pk = vector[0x42, 0x43, 0x44];
+    let enclave = register_enclave_demo(&config, pk, &cap, &mut ctx);
+    assert!(*enclave.pk() == vector[0x42, 0x43, 0x44], 100);
+    assert!(enclave.config_version() == 0, 101);
+    // teardown
+    destroy(enclave);
+    let EnclaveConfig { id, .. } = config; id.delete();
+    let Cap { id } = cap; id.delete();
+}
+
+#[test]
+#[expected_failure(abort_code = EInvalidCap)]
+fun test_register_enclave_demo_rejects_wrong_cap() {
+    let mut ctx = tx_context::dummy();
+    let cap = new_cap(DEMO_WITNESS {}, &mut ctx);
+    let wrong_cap = new_cap(DEMO_WITNESS {}, &mut ctx); // different id
+    let config = EnclaveConfig<DEMO_WITNESS> {
+        id: object::new(&mut ctx),
+        name: b"demo".to_string(),
+        pcrs: Pcrs(vector[], vector[], vector[]),
+        capability_id: cap.id.to_inner(),
+        version: 0,
+    };
+    // wrong_cap.id != config.capability_id → must abort EInvalidCap
+    let enclave = register_enclave_demo(&config, vector[0x42], &wrong_cap, &mut ctx);
+    destroy(enclave); // unreachable
+    abort 999
 }
 
 #[test]
