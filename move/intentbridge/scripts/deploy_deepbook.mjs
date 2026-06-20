@@ -142,8 +142,81 @@ async function verifyWhitelisted() {
 // Task 4 (added later): seedLiquidity, verifyDepth
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Task 4: seed liquidity — BalanceManager + resting BID (buy SUI with DEEP)
+// Taker calls swap_exact_base_for_quote (SELL SUI) → matches resting BIDS.
+// Scaling (source-verified): qty in base MIST = qty_SUI*1e9; price_scaled =
+// price_human(DEEP/SUI)*1e6 (= P*FLOAT_SCALING*quoteScalar/baseScalar).
+// ---------------------------------------------------------------------------
+const QTY_BASE = 1_000_000_000n;       // 1 SUI (10x the 0.1 fill; %lot==0; >=min)
+const PRICE = 100_000_000n;            // P=100 DEEP/SUI; %tick(1000)==0
+const QUOTE_DEPOSIT = 1_000_000_000_000n; // 1e12 raw DEEP (locks ~1e8; huge buffer)
+const MAX_U64 = '18446744073709551615';
+
+async function seedLiquidity() {
+  const tx = new Transaction();
+  const bm = tx.moveCall({ target: `${cfg.deepbookPkg}::balance_manager::new` });
+  const deepForBid = tx.splitCoins(tx.object(cfg.deepCoin), [tx.pure.u64(QUOTE_DEPOSIT)]);
+  tx.moveCall({
+    target: `${cfg.deepbookPkg}::balance_manager::deposit`,
+    typeArguments: [DEEP_T],
+    arguments: [bm, deepForBid],
+  });
+  const proof = tx.moveCall({
+    target: `${cfg.deepbookPkg}::balance_manager::generate_proof_as_owner`,
+    arguments: [bm],
+  });
+  tx.moveCall({
+    target: `${cfg.deepbookPkg}::pool::place_limit_order`,
+    typeArguments: [SUI_T, DEEP_T],
+    arguments: [
+      tx.object(cfg.poolId), bm, proof,
+      tx.pure.u64(1),            // client_order_id
+      tx.pure.u8(0),             // order_type = NO_RESTRICTION
+      tx.pure.u8(0),             // self_matching = SELF_MATCHING_ALLOWED
+      tx.pure.u64(PRICE),        // price_scaled
+      tx.pure.u64(QTY_BASE),     // quantity (base MIST)
+      tx.pure.bool(true),        // is_bid (buy SUI with DEEP)
+      tx.pure.bool(true),        // pay_with_deep (whitelisted → 0 needed)
+      tx.pure.u64(MAX_U64),      // expire_timestamp
+      tx.object(CLOCK),
+    ],
+  });
+  // BalanceManager is key+store with owner field = creator. Keep it OWNED by sender
+  // (generate_proof_as_owner needs owner==us on re-seeds). No balance_manager::share fn.
+  tx.transferObjects([bm], tx.pure.address(cfg.sender));
+
+  const t = await exec(tx, 'seedLiquidity');
+  const bmObj = createdOfType(t, `${cfg.deepbookPkg}::balance_manager::BalanceManager`);
+  if (!bmObj) { console.error('BM not found:', JSON.stringify(t.objectTypes)); process.exit(1); }
+  console.log('balanceManager=', bmObj.id);
+  saveCfg({ balanceManager: bmObj.id, seedPrice: PRICE.toString(), seedQty: QTY_BASE.toString() });
+}
+
+// Task 4 step 3: dry-run a 0.1-SUI fill → quote_out must be non-zero.
+async function verifyDepth() {
+  const c = client();
+  const tx = new Transaction();
+  tx.moveCall({
+    target: `${cfg.deepbookPkg}::pool::get_quote_quantity_out_input_fee`,
+    typeArguments: [SUI_T, DEEP_T],
+    arguments: [tx.object(cfg.poolId), tx.pure.u64(100_000_000n), tx.object(CLOCK)], // 0.1 SUI
+  });
+  tx.setSender(cfg.sender);
+  const res = await c.simulateTransaction({ transaction: tx, include: { commandResults: true } });
+  const { t } = unwrap(res);
+  const rv = (res.commandResults || [])[0]?.returnValues || [];
+  const u64 = (b) => b ? Buffer.from(b).readBigUInt64LE(0) : null;
+  const out = rv.map(v => u64(v.bcs));
+  // returns (base_out, quote_out, deep_required)
+  console.log('get_quote_quantity_out_input_fee(0.1 SUI) =>', out.map(String), 'status=', JSON.stringify(t.status));
+  const quoteOut = out[1];
+  if (!quoteOut || quoteOut === 0n) { console.error('ZERO quote_out — swap would silently 0-fill!'); process.exit(1); }
+  console.log('OK: quote_out =', quoteOut.toString(), 'raw DEEP (non-zero → 0.1-SUI swap fills)');
+}
+
 const cmd = process.argv[2];
-const fns = { createPool, verifyWhitelisted };
+const fns = { createPool, verifyWhitelisted, seedLiquidity, verifyDepth };
 if (!fns[cmd]) {
   console.error('usage: node deploy_deepbook.mjs <createPool|seedLiquidity|verifyDepth>');
   process.exit(1);

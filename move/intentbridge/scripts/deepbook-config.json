@@ -10,5 +10,8 @@
   "poolId": "0xc3c1a1d6b9d9ceed4d84880563f67aaad3663d140ecbc18e81fb239dd8442986",
   "tick": 1000,
   "lot": 1000000,
-  "min": 10000000
+  "min": 10000000,
+  "balanceManager": "0xe38d9dbe4457c799be4bc1a9260755ec179edc884a96c12df4e3ed08cd8e8ad5",
+  "seedPrice": "100000000",
+  "seedQty": "1000000000"
 }
