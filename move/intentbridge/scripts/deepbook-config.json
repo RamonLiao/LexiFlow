@@ -1,0 +1,10 @@
+{
+  "baseUrl": "https://fullnode.testnet.sui.io:443",
+  "sender": "0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c",
+  "deepbookPkg": "0xe1b733282fee94047e4aa449f7b14a60fe00502f17b4c4505b055bed012f5194",
+  "tokenPkg": "0xe1b733282fee94047e4aa449f7b14a60fe00502f17b4c4505b055bed012f5194",
+  "registry": "0xb5f30f6d675a0b5a7a8ebdc44b175c347f3e4486980c8c94b3cad7ffd493b48e",
+  "deepbookAdminCap": "0x1ec0b152f1b94198f29eb6fd901240a292265b9033d53bedb3658ab638000acb",
+  "deepCoin": "0x7f80f85e896995f1efde7e74d8a722600dcd20415a2a712e45bdd112e00f0d6c",
+  "deepbookUpgradeCap": "0xaaf29c8cc82dbbfc5abb4b98c58e681ebddd85e9f291135d54457d391c8ae14c"
+}
