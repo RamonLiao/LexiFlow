@@ -19,7 +19,8 @@
 - Before any `sui move test`, move the package `Published.toml` aside (`mv Published.toml /tmp/`) then restore — it pollutes named-address resolution.
 - Captured on-chain ids are persisted to `move/intentbridge/scripts/deepbook-config.json` and consumed by later tasks. Never hardcode ids inline across tasks.
 - `register_enclave_demo` + `debug_type_names` + vendored `move/deepbook-vendor/` are **DEMO-ONLY, DELETE-before-mainnet**.
-- Active signer: the testnet address already holding the Task-7 deployment + gas (confirm with `sui client active-address`).
+- Active signer: the testnet address already holding the Task-7 deployment + gas (confirm with `sui client active-address`). Persist it to config as `sender`.
+- **DeepBook SDK is unusable here (sui-deepbook review):** our self-deployed DeepBook is NOT in `@mysten/deepbook-v3`'s `testnetPools`/`testnetPackageIds`. The `DeepBookClient` helpers (`placeLimitOrder`, `poolKey` maps, etc.) resolve against the live MystenLabs deployment and will hit the wrong package. **All DeepBook interaction must be raw `Transaction` moveCalls against `cfg.deepbookPkg`.** The skill's usual "don't hardcode ids — use SDK pool maps" advice is **inverted** for this task: we MUST hardcode our self-deployed ids via `deepbook-config.json`. Do not "fix" the scripts to use the SDK.
 
 ## File Structure
 
@@ -82,7 +83,7 @@ git commit -m "chore(deepbook-vendor): vendor DeepBook+token c44689d2 at 0x0 (DE
 - Create: `move/intentbridge/scripts/deepbook-config.json`
 
 **Interfaces:**
-- Produces in `deepbook-config.json`: `{ deepbookPkg, tokenPkg, registry, deepbookAdminCap, deepCoin, baseUrl }` — consumed by Tasks 3, 4, 5, 8.
+- Produces in `deepbook-config.json`: `{ sender, deepbookPkg, tokenPkg, registry, deepbookAdminCap, deepCoin, baseUrl }` — consumed by Tasks 3, 4, 5, 8. (`sender` = `sui client active-address`.)
 
 - [ ] **Step 1: Publish (deepbook pulls token as local unpublished dep)**
 
@@ -198,11 +199,18 @@ git commit -m "feat(deepbook): create whitelisted SUI/DEEP pool"
 
 - [ ] **Step 1: Build PTB — create BalanceManager, deposit DEEP, place ask**
 
-Ask = sell DEEP, receive SUI → on a SUI(base)/DEEP(quote) pool a **bid** buys base(SUI) with quote(DEEP); a base→quote taker swap (sell SUI for DEEP) must cross a **bid**. So seed a **bid** order (`is_bid=true`) that buys SUI paying DEEP.
+**Direction (sui-deepbook review):** the happy-path taker calls `swap_exact_base_for_quote(base_in=SUI)` → inside `swap_exact_quantity` `is_bid = quote_quantity > 0 = false` → it is a **SELL of base**, matching against resting **BIDS**. Therefore seed a **bid** (`is_bid=true`: buy SUI paying DEEP). Selling-side taker needs buy-side liquidity.
+
+**Scaling (sui-deepbook review, source-verified):** `FLOAT_SCALING = 1e9`; order validation asserts `price % tick_size == 0`, `quantity % lot_size == 0`, `quantity >= min_size` (`order_info.move:412-429`). Units on the Move side are **scaled**:
+- `quantity_scaled = qty_SUI * 10^9` (base scalar). 0.1 SUI → `100_000_000`.
+- `price_scaled = price_human(DEEP per SUI) * FLOAT_SCALING * quoteScalar / baseScalar = price_human * 1e9 * 1e6 / 1e9 = price_human * 1e6`.
+  e.g. price 2.0 DEEP/SUI → `2_000_000`. Must be a multiple of `tick_size=1000` ✓.
+
 ```js
 const tx = new Transaction();
+const SENDER = cfg.sender; // active address
 const bm = tx.moveCall({ target: `${cfg.deepbookPkg}::balance_manager::new` });
-// deposit DEEP for the bid (quote) + small DEEP for fees (whitelisted → 0 needed, deposit buffer anyway)
+// bid pays DEEP (quote). Deposit enough DEEP to fund the bid (whitelisted → 0 fee, but bid settlement needs quote).
 const deepForBid = tx.splitCoins(tx.object(cfg.deepCoin), [tx.pure.u64(QUOTE_DEPOSIT)]);
 tx.moveCall({ target: `${cfg.deepbookPkg}::balance_manager::deposit`, typeArguments:[DEEP_T], arguments:[bm, deepForBid] });
 const proof = tx.moveCall({ target: `${cfg.deepbookPkg}::balance_manager::generate_proof_as_owner`, arguments:[bm] });
@@ -212,19 +220,21 @@ tx.moveCall({
   arguments: [
     tx.object(cfg.poolId), bm, proof,
     tx.pure.u64(1),                 // client_order_id
-    tx.pure.u8(NO_RESTRICTION),     // order_type = constants::no_restriction()
-    tx.pure.u8(SELF_MATCH_ALLOWED), // constants::self_matching_allowed()
-    tx.pure.u64(PRICE),             // bid price (DEEP per SUI, 1e9-scaled, decimal-adjusted)
-    tx.pure.u64(QTY_BASE),          // quantity in base (SUI) units, >= 0.1 SUI * buffer
-    tx.pure.bool(true),             // is_bid
-    tx.pure.bool(true),             // pay_with_deep (required; whitelisted → 0 DEEP)
-    tx.pure.u64(MAX_U64_EXPIRE),    // expire_timestamp far future
+    tx.pure.u8(0),                  // order_type = NO_RESTRICTION (constants::no_restriction())
+    tx.pure.u8(0),                  // self_matching = SELF_MATCHING_ALLOWED (constants::self_matching_allowed())
+    tx.pure.u64(PRICE_SCALED),      // price_human * 1e6, multiple of tick_size
+    tx.pure.u64(QTY_BASE_SCALED),   // qty_SUI * 1e9, >= min_size, multiple of lot_size, >= 3x the 0.1-SUI fill
+    tx.pure.bool(true),             // is_bid (buy SUI with DEEP)
+    tx.pure.bool(true),             // pay_with_deep (required flag; whitelisted → 0 DEEP needed)
+    tx.pure.u64('18446744073709551615'), // expire_timestamp = max_u64 (far future)
     tx.object('0x6'),               // Clock
   ],
 });
-tx.moveCall({ target: `${cfg.deepbookPkg}::balance_manager::share`, arguments:[bm] }); // or transfer to sender
+// BalanceManager has key+store and an `owner` field = creator. KEEP IT OWNED by sender
+// (generate_proof_as_owner needs owner == us on later re-seeds). There is NO balance_manager::share fn.
+tx.transferObjects([bm], tx.pure.address(SENDER));
 ```
-`PRICE`/`QTY_BASE`/`QUOTE_DEPOSIT`: pick PRICE so the bid is at/above the swap's implied price; `QTY_BASE` ≥ 3× the 0.1-SUI fill; `QUOTE_DEPOSIT` = enough DEEP to buy `QTY_BASE` SUI at `PRICE`. Compute and record in config.
+`PRICE_SCALED`/`QTY_BASE_SCALED`/`QUOTE_DEPOSIT`: PRICE at/above the swap's implied price; `QTY_BASE_SCALED` ≥ 3× the 0.1-SUI fill (= ≥ `300_000_000`); `QUOTE_DEPOSIT` (DEEP raw, 6dp) = enough to buy `QTY_BASE` SUI at PRICE = `qty_SUI * price_human * 1e6`, plus buffer. Compute and record in config. Add `sender` to config in Task 2.
 
 - [ ] **Step 2: Execute**
 
