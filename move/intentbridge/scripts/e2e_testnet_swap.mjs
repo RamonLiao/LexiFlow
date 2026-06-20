@@ -458,7 +458,12 @@ async function runWrongDirection(client) {
 
   const policy   = tx.object(CONFIG.POLICY_ID);
   const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(CONFIG.AMOUNT_IN)]); // exact AMOUNT_IN off gas
-  const deepCoin = tx.object(CONFIG.DEEP_COIN_OBJECT_ID);
+  // Build a zero DEEP coin in-PTB (no reliance on a pre-existing owned coin that
+  // other scripts may have split/locked) — isolates the test to the type mismatch.
+  const deepCoin = tx.moveCall({
+    target: '0x0000000000000000000000000000000000000000000000000000000000000002::coin::zero',
+    typeArguments: [`0x${CONFIG.DEEP_TYPE}`],
+  });
   // Shared objects by ID only — initialSharedVersion auto-resolved by resolveTransactionPlugin.
   const reg     = tx.object(CONFIG.REGISTRY_ID);
   const enclave = tx.object(CONFIG.ENCLAVE_ID);

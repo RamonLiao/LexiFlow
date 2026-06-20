@@ -89,7 +89,12 @@ function createdOfType(t, typePrefix) {
 // Task 3: create whitelisted SUI/DEEP pool
 // ---------------------------------------------------------------------------
 async function createPool() {
-  const tick = 1000;       // price granularity (price scaled *1e6 for SUI/DEEP)
+  // DeepBook FLOAT_SCALING = 1e9 (helper/constants.move). For SUI(9dp)/DEEP(6dp) the net
+  // on-chain price_scaled = price_human * FLOAT_SCALING * quoteScalar/baseScalar
+  //                       = price_human * 1e9 * 1e6/1e9 = price_human * 1e6.
+  // tick is in that scaled space; 1000 → 0.001 DEEP/SUI granularity. (Verified: depth
+  // dry-run returned 10 DEEP for 0.1 SUI at P=100 → scaling correct.)
+  const tick = 1000;
   const lot = 1000000;     // 0.001 SUI in MIST base units
   const min = 10000000;    // 0.01 SUI; 0.1 SUI fill = 1e8 > min, %lot==0
 
