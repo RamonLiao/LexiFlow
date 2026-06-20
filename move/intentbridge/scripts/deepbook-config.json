@@ -6,5 +6,9 @@
   "registry": "0xb5f30f6d675a0b5a7a8ebdc44b175c347f3e4486980c8c94b3cad7ffd493b48e",
   "deepbookAdminCap": "0x1ec0b152f1b94198f29eb6fd901240a292265b9033d53bedb3658ab638000acb",
   "deepCoin": "0x7f80f85e896995f1efde7e74d8a722600dcd20415a2a712e45bdd112e00f0d6c",
-  "deepbookUpgradeCap": "0xaaf29c8cc82dbbfc5abb4b98c58e681ebddd85e9f291135d54457d391c8ae14c"
+  "deepbookUpgradeCap": "0xaaf29c8cc82dbbfc5abb4b98c58e681ebddd85e9f291135d54457d391c8ae14c",
+  "poolId": "0xc3c1a1d6b9d9ceed4d84880563f67aaad3663d140ecbc18e81fb239dd8442986",
+  "tick": 1000,
+  "lot": 1000000,
+  "min": 10000000
 }
