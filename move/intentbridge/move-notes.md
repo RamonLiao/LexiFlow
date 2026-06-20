@@ -253,3 +253,63 @@ the published address from CONFIG and is unaffected.
   0x22be4cad, rebuild, re-publish intentbridge, retry. None of the locally-cached deepbookv3 revs
   map to 0x22be4cad. This is an external-dependency version detail; IntentBridge contract logic is
   fully proven on real chain up to the DEX boundary.
+
+---
+
+## Self-Deployed DeepBook Real Fill (Method B) — 2026-06-20
+
+**Result: full IntentBridge swap with a REAL on-chain fill on testnet.** Breaks the Task-7
+DeepBook version-pin blocker by self-deploying our own DeepBook + a whitelisted SUI/DEEP pool.
+
+### Lineage diligence (why repin was impossible)
+- Live testnet pool `0x1c19362c` type lineage = original-id `0x5da5bbf6`, published-at
+  `0x22be4cad` (on-chain version 17). Our pinned `0xfb28c4`/`0x74cd5657`/v8 are a DIFFERENT
+  lineage — types don't match. No public source maps to the live deployment → repin/override
+  cannot work. (Verify lineage via dynamic-field valueType / type_origin_table, not just version.)
+
+### Solution
+Vendor DeepBook (`c44689d2`, CURRENT_VERSION=8) into `move/deepbook-vendor/`, publish OURSELVES,
+create a **whitelisted** SUI/DEEP pool (`create_pool_admin(whitelisted=true)` → zero fee, no
+DEEP-price oracle, sidesteps `EInvalidDeepPrice`), seed a resting bid, repin IntentBridge, fresh
+publish, re-bootstrap trust root, real swap + monkey. Router Move code UNCHANGED.
+
+### Captured ids (testnet, DEMO-ONLY — DELETE before mainnet)
+- deepbookPkg = `0xa2afeb5a2658a02ce1c611be994424c41d70956d21e2dd78b53b9c160ebb440d`
+- tokenPkg    = `0x5bebd68fff8042477c4f6d3be8f2eeea0d7251336660f65f36db4337a9a904c8` (DEEP type = `…904c8::deep::DEEP`)
+- registry(deepbook) = `0xa215e6fe2fc65f7686f54d498d6e406a7cf726490c06b20b2ccd467855d16f5f`
+- DeepbookAdminCap = `0x3793987e12f7572412f2fa0ca306e17d08ef7ce72de30cf37583bc5711a0ff70`
+- deepCoin (10^16) = `0x2f49f558ea3ec0af81de5199e7a008daba578fa35fcd9dde02f3d4194d8eabd2`
+- poolId (whitelisted SUI/DEEP) = `0xd85b4bf1bc8a72c99b6654ec9d10b380504e75c1646abc272d3b3768b30251c3`
+  - params: tick=1000, lot=1e6, min_size=1e7; seed bid price_scaled=1e8 (P=100 DEEP/SUI), qty=1e9 (1 SUI)
+- balanceManager = `0x5daf1079f357e313502a34c99b74450317f33b4a476060869099a4cd2208797a`
+- intentbridgePkg = `0xb7b60859f62d81384b49bfc3a166c1907ad1798cf37cf3f100bff3c4164f07b7`
+- ibAdminCap = `0x27f1da5af0de4183c9df4d8f399288db98001422cc6c5f313d5e1eff1f96bc26`
+- ibRegistry(guardian) = `0x94048f131e0a7ba87124b76849485622b913d086c016509cff85693bbfdef307`
+- guardianCap = `0xca19053b0baebb17498e7070f3a2bdeb18f09d970ce226879dc3b795012e3034`
+- enclaveConfig = `0x012b933df3e5877a0c898585ab88e4764077bb9f8271d131b06349ff779ffe5c`
+- enclave = `0x00019713b91725ba686a4bbbe6091198393339a06f25153c73b256bf913d98c8` (pk = 0x42-seed, config_version=0)
+- policy = `0x68b39212ffa7fbbfec6cb939782411eda341cd50fa59333b142a5ca02625ec9d` / policyCap = `0x4ae356aa…29df`
+
+All persisted to `scripts/deepbook-config.json` (single source of truth; e2e/setup/deploy scripts read it).
+
+### Real swap
+- digest `CEbD1nvNjCfPtLDUMgFT7RMpzAsv1z5cyQYwMWRePajq`: 0.1 SUI → **+10 DEEP** (non-zero fill).
+- IntentExecuted amount_in=1e8 amount_out=1e7; policy.next_seq 0→1 (nonce consumed).
+- Monkey (6, REAL aborts with named codes): expired→EIntentExpired | min-out/tamper→EIntentHashMismatch
+  | wrong-dir→TypeMismatch | zero-deep→fills (whitelisted, DEEP optional) | replay→EIntentHashMismatch
+  (nonce now 1; replayed verdict signed nonce 0 → router-recompute mismatch — nonce monotonicity is
+  the primary replay defense, consumed-set is belt-and-suspenders).
+
+### Gotchas (this task)
+- `--with-unpublished-dependencies` BUNDLES token into deepbook's package (single id) → downstream
+  intentbridge sees deepbook+token sharing one original-id → "cyclic dependency". FIX: publish token
+  standalone FIRST, then deepbook (depends on published token) → distinct ids. (Leaf-first publish.)
+- `@mysten/sui` 2.19 grpc results are wrapped: `res.Transaction.{digest,status,effects,objectTypes}`;
+  simulate too (`res.Transaction.effects`, NOT `res.effects`). The old e2e read `res.effects` → every
+  simulate returned effects=undefined → success=false, so Task-7 monkey `assertAborts` were trivially
+  passing. Real fix surfaced genuine named aborts.
+- grpc event shape: `e.eventType` + `e.json` (not `type`/`parsedJson`).
+- Pool created via `create_pool` is SHARED internally → capture poolId from effects objectTypes map
+  (or registry pools dynamic-field), not owned objects.
+- amount_in MUST be ≥ pool min_size (1e7) and a lot_size (1e6) multiple, else SILENT 0-fill (not abort).
+- Fresh re-publish needs the old `Published.toml [published.testnet]` removed first (else CLI refuses).
