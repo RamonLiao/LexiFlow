@@ -1,0 +1,9 @@
+# DEMO-ONLY vendored DEEP token (c44689d2) — DELETE before mainnet
+[package]
+name = "token"
+edition = "2024.beta"
+
+[dependencies]
+
+[addresses]
+token = "0x0"
