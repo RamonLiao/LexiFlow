@@ -32,55 +32,48 @@
 // The sentinel string is checked at startup; any unfilled placeholder causes
 // exit(1) before touching the network.
 // ---------------------------------------------------------------------------
+// All ids derived from deepbook-config.json (single source of truth across tasks).
+// Self-deployed DeepBook method B: pool/pkg/quote=DEEP are OUR deployment, not SDK maps.
+import { readFileSync as _readFileSync } from 'node:fs';
+import { resolve as _resolve, dirname as _dirname } from 'node:path';
+import { fileURLToPath as _fileURLToPath } from 'node:url';
+const _cfgDir = _dirname(_fileURLToPath(import.meta.url));
+const _DB = JSON.parse(_readFileSync(_resolve(_cfgDir, 'deepbook-config.json'), 'utf8'));
+const _noPrefix = (s) => s.replace(/^0x/, '').padStart(64, '0');
+
 const CONFIG = {
-  // Your published IntentBridge package on testnet.
-  PACKAGE_ID: '0x127588109839c98b5a5a3af48ef40f80806d3af1e0d46f5d2dd8a0d6ffe3ce45',
+  PACKAGE_ID: _DB.intentbridgePkg,
 
-  // Shared object IDs created during `sui client publish`.
-  // initialSharedVersion is auto-resolved via client.resolveTransactionPlugin().
-  REGISTRY_ID:       '0x0779aa2e1495b39f18d8be0d0fb1786df8bdabc6775215deb92c59d3056fa99f',        // GuardianRegistry (shared, mut)
-  ENCLAVE_ID:        '0x03cdb48063b00a227464088499fd7f57bf433a50472accc9777fe2fcf27d5f6b',          // Enclave<GuardianWitness> (shared, immut)
-  // ENCLAVE_CONFIG_ID intentionally omitted — swap_base_to_quote does not take it as an arg.
+  // Guardian trust-root shared objects (from setup_intentbridge.mjs).
+  REGISTRY_ID: _DB.ibRegistry,   // GuardianRegistry (shared, mut)
+  ENCLAVE_ID:  _DB.enclave,      // Enclave<GuardianWitness> (shared)
 
-  // Owned objects held by the SENDER wallet.
-  POLICY_ID:     '0x06aedc06394f9cae77736f69bc7ad59fc4631426580d0b5c5fcafaf4d9e521ae',       // IntentPolicy (owned, mut)
-  POLICY_CAP_ID: '0xef8c592be34c44f76f4871a0db422fc6021eeac468b35efc1de67b763369d57e',  // PolicyCap (owned, not used here)
+  // Owned objects held by SENDER.
+  POLICY_ID:     _DB.policy,     // IntentPolicy (owned, mut)
+  POLICY_CAP_ID: _DB.policyCap,  // PolicyCap (owned, unused here)
 
-  // DeepBook SUI/DBUSDC pool on testnet (from @mysten/deepbook-v3 testnetPools).
-  // Pool address taken from the DeepBook SDK: testnetPools.SUI_DBUSDC.address
-  // Change to a different pool if you prefer another pair — update BASE/QUOTE_TYPE too.
-  // Note: ENCLAVE_CONFIG_ID removed — swap_base_to_quote does NOT take it as an arg.
-  POOL_ID: '0x1c19362ca52b8ffd7a33cee805a67d40f31e6ba303753fd3a4cfdfacea7163a5',
+  // Self-deployed whitelisted SUI/DEEP pool (Task 3).
+  POOL_ID: _DB.poolId,
 
-  // Coin type strings for the chosen pool.
-  // Convention: ALL type strings stored WITHOUT leading 0x. A single '0x' prefix
-  // is prepended exactly once at the point of use (typeArguments, coin::zero calls).
-  // For SUI:   '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI'
-  // For DBUSDC: 'f7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC'
-  // ⚠ These strings MUST also be set in gen_all.mjs TESTNET.typeIn / typeOut.
+  // Coin type strings WITHOUT leading 0x; '0x' prepended once at point of use.
+  // ⚠ MUST match gen_all.mjs TESTNET.typeIn / typeOut (BCS preimage binding).
   BASE_TYPE:  '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI',
-  QUOTE_TYPE: 'f7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC',
+  QUOTE_TYPE: `${_noPrefix(_DB.tokenPkg)}::deep::DEEP`,
+  DEEP_TYPE:  `${_noPrefix(_DB.tokenPkg)}::deep::DEEP`,
 
-  // DEEP coin type (from @mysten/deepbook-v3 testnetCoins.DEEP.type).
-  DEEP_TYPE: '36dbef866a1d62bf7328989a10fb2f07d769f4ee587c0de4a0a256e57e0a58a8::deep::DEEP',
+  SENDER:    _DB.sender,
+  RECIPIENT: _DB.sender,
 
-  // The wallet address that holds the policy and coin_in.
-  SENDER:    '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c',
-  RECIPIENT: '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c',
+  COIN_IN_OBJECT_ID:   _DB.deepCoin, // unused (coin_in split off gas)
+  DEEP_COIN_OBJECT_ID: _DB.deepCoin, // unused (zero-DEEP input-fee path)
 
-  // Coin object IDs held by SENDER to supply as inputs.
-  COIN_IN_OBJECT_ID: '0x09958ff53f47c1c43316c5ef0954ceb0ac8d5de8baafcc73fc12a5d27da12cb5',  // Coin<Base> (SUI, e.g. from faucet)
-  DEEP_COIN_OBJECT_ID: '0x09958ff53f47c1c43316c5ef0954ceb0ac8d5de8baafcc73fc12a5d27da12cb5', // Coin<DEEP> (0 or small amount is fine)
+  // Swap parameters. AMOUNT_IN = 0.1 SUI: >= pool min_size (1e7), lot multiple (1e6).
+  AMOUNT_IN:        100_000_000n,
+  MIN_OUT:          0n,
+  MAX_SLIPPAGE_BPS: 100,
 
-  // Swap parameters.
-  AMOUNT_IN:        1_000_000n,   // base units of Base coin (1 SUI = 1_000_000_000)
-  MIN_OUT:          0n,           // 0 = accept any output; set higher to test ESlippage
-  MAX_SLIPPAGE_BPS: 100,          // 1 %
-
-  // gRPC endpoint for testnet. SuiGrpcClient needs an explicit baseUrl;
-  // {network} alone leaves the transport URL undefined (verified on first run).
   GRPC_NETWORK: 'testnet',
-  GRPC_BASE_URL: 'https://fullnode.testnet.sui.io:443',
+  GRPC_BASE_URL: _DB.baseUrl,
 };
 
 // ---------------------------------------------------------------------------
@@ -105,6 +98,7 @@ function checkPlaceholders() {
 // ---------------------------------------------------------------------------
 import { SuiGrpcClient }    from '@mysten/sui/grpc';
 import { Transaction }       from '@mysten/sui/transactions';
+import { Ed25519Keypair }    from '@mysten/sui/keypairs/ed25519';
 import { execFileSync }      from 'node:child_process';
 import { resolve, dirname }  from 'node:path';
 import { fileURLToPath }     from 'node:url';
@@ -270,22 +264,58 @@ async function simulate(client, tx) {
       checksEnabled: false, // disable sender/gas checks for dry-run
     });
 
-    if (result.$kind !== 'Transaction') {
-      return { success: false, error: `Unexpected result kind: ${result.$kind}` };
+    // grpc 2.19 wraps the tx in result.Transaction (or .FailedTransaction);
+    // effects/events/balanceChanges live there, not at the top level.
+    const t = result.Transaction || result.FailedTransaction;
+    const status = t?.effects?.status ?? t?.status;
+    const success = status?.success === true || status?.status === 'success' || status?.status === 'Success';
+    if (!success && process.env.DEBUG_SIM) {
+      console.error('DEBUG $kind:', result.$kind);
+      console.error('DEBUG status:', JSON.stringify(status));
+      console.error('DEBUG effects:', JSON.stringify(t?.effects).slice(0, 1500));
     }
-
-    const status = result.effects?.status;
-    const success = status?.status === 'success' || status?.status === 'Success';
     return {
       success,
       status,
-      events: result.events ?? [],
-      balanceChanges: result.balanceChanges ?? [],
-      error: success ? null : (status?.error ?? 'unknown error'),
+      events: t?.events ?? [],
+      balanceChanges: t?.balanceChanges ?? [],
+      error: success ? null : (status?.error ?? JSON.stringify(status) ?? 'unknown error'),
     };
   } catch (err) {
     return { success: false, error: err.message };
   }
+}
+
+/** Load the active sender's Ed25519 keypair via `sui keytool export`. */
+function loadSigner() {
+  const out = execFileSync('sui', ['keytool', 'export', '--key-identity', CONFIG.SENDER, '--json'], { encoding: 'utf8' });
+  const k = JSON.parse(out).exportedPrivateKey;
+  return Ed25519Keypair.fromSecretKey(k);
+}
+
+/**
+ * REAL execution — sign + submit (irreversible). Resolves shared versions via
+ * resolveTransactionPlugin, then signAndExecuteTransaction. Returns
+ * { success, events, balanceChanges, status, digest }.
+ */
+async function executeReal(client, tx) {
+  tx.addSerializationPlugin(client.resolveTransactionPlugin());
+  tx.setGasBudget(50_000_000);
+  const res = await client.signAndExecuteTransaction({
+    transaction: tx,
+    signer: loadSigner(),
+    include: { effects: true, events: true, balanceChanges: true },
+  });
+  const t = res.Transaction || res.FailedTransaction;
+  const status = t?.effects?.status || t?.status;
+  const success = status?.success === true || status?.status === 'success' || status?.status === 'Success';
+  if (success) await client.waitForTransaction({ digest: t.digest });
+  return {
+    success, status, digest: t?.digest,
+    events: t?.events ?? [],
+    balanceChanges: t?.balanceChanges ?? [],
+    error: success ? null : JSON.stringify(status),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -326,14 +356,16 @@ function assertAborts(r, label) {
 }
 
 function assertEventEmitted(r, label) {
+  if (process.env.DEBUG_EVT) console.error('DEBUG events:', JSON.stringify(r.events).slice(0, 1500));
   const executed = (r.events ?? []).find(e =>
-    (e.type ?? '').includes('::receipt::IntentExecuted')
+    ((e.eventType ?? e.type) ?? '').includes('::receipt::IntentExecuted')
   );
   if (!executed) {
     console.error(`✗ [${label}] IntentExecuted event not found in events`);
     process.exit(1);
   }
-  console.log(`✓ [${label}] IntentExecuted emitted: amount_in=${executed.parsedJson?.amount_in}, amount_out=${executed.parsedJson?.amount_out}`);
+  const j = executed.json ?? executed.parsedJson ?? {};
+  console.log(`✓ [${label}] IntentExecuted emitted: amount_in=${j.amount_in}, amount_out=${j.amount_out}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -359,9 +391,35 @@ async function runHappyPath(client) {
   assertSuccess(r, 'happy-path');
   assertEventEmitted(r, 'happy-path');
 
-  // policy.next_seq increment: in simulation state is not committed.
-  // On real execution: recipient balance ↑, policy.next_seq ↑ to nonce+1.
-  console.log('✓ [happy-path] Dry-run complete. On real execution: recipient balance ↑, policy.next_seq ↑ to', nonce + 1n);
+  if (!process.argv.includes('--execute')) {
+    console.log('✓ [happy-path] Dry-run complete (pass --execute for a real on-chain fill).');
+    return;
+  }
+
+  // REAL on-chain fill (irreversible). Rebuild the PTB (a tx can't be re-serialized
+  // after simulate's plugin mutated it) with a fresh verdict for the current nonce.
+  console.log('\n--- EXECUTING REAL SWAP (irreversible) ---');
+  const freshNonce = await readNextSeq(client);
+  const freshExpiry = BigInt(Date.now() + 60_000);
+  const freshVerdict = await generateVerdict(freshNonce, freshExpiry);
+  const txExec = buildSwapPtb(freshVerdict, { intentExpiryMs: freshExpiry, minOut: CONFIG.MIN_OUT });
+  const x = await executeReal(client, txExec);
+  if (!x.success) { console.error(`✗ [happy-path] REAL execution failed: ${x.error}`); process.exit(1); }
+  console.log(`✓ [happy-path] REAL swap executed — digest ${x.digest}`);
+
+  // Assert recipient received non-zero DEEP.
+  const deepType = `0x${CONFIG.DEEP_TYPE}`;
+  const deepGain = (x.balanceChanges || []).find(b =>
+    (b.coinType === deepType || b.coinType === CONFIG.DEEP_TYPE || (b.coinType ?? '').includes('::deep::DEEP')) &&
+    BigInt(b.amount) > 0n);
+  const executed = (x.events || []).find(e => ((e.eventType ?? e.type) ?? '').includes('::receipt::IntentExecuted'));
+  const ej = executed?.json ?? executed?.parsedJson ?? {};
+  console.log('  balanceChanges:', JSON.stringify(x.balanceChanges));
+  if (executed) console.log(`  IntentExecuted: amount_in=${ej.amount_in} amount_out=${ej.amount_out}`);
+  if (!deepGain && !(executed && BigInt(ej.amount_out ?? 0) > 0n)) {
+    console.error('✗ [happy-path] No non-zero DEEP received — silent 0-fill?'); process.exit(1);
+  }
+  console.log(`✓✓ [happy-path] REAL FILL CONFIRMED — non-zero DEEP to recipient. policy.next_seq ${freshNonce} → ${freshNonce + 1n}`);
 }
 
 /**
@@ -400,7 +458,12 @@ async function runWrongDirection(client) {
 
   const policy   = tx.object(CONFIG.POLICY_ID);
   const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(CONFIG.AMOUNT_IN)]); // exact AMOUNT_IN off gas
-  const deepCoin = tx.object(CONFIG.DEEP_COIN_OBJECT_ID);
+  // Build a zero DEEP coin in-PTB (no reliance on a pre-existing owned coin that
+  // other scripts may have split/locked) — isolates the test to the type mismatch.
+  const deepCoin = tx.moveCall({
+    target: '0x0000000000000000000000000000000000000000000000000000000000000002::coin::zero',
+    typeArguments: [`0x${CONFIG.DEEP_TYPE}`],
+  });
   // Shared objects by ID only — initialSharedVersion auto-resolved by resolveTransactionPlugin.
   const reg     = tx.object(CONFIG.REGISTRY_ID);
   const enclave = tx.object(CONFIG.ENCLAVE_ID);

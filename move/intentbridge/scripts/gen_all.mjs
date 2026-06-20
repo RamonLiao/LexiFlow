@@ -107,10 +107,11 @@ const TESTNET = {
   // Canonical type_name::with_defining_ids strings of the deployed package,
   // captured via devInspect of router_swap::debug_type_names (Task 5). No 0x.
   typeIn:  '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI',                 // SUI (base)
-  typeOut: 'f7152c05930480cd740d7311b5b8b45c6f488e3a53a11c3f74a6fac36a52e0d7::DBUSDC::DBUSDC',           // DBUSDC (quote)
+  // Self-deployed DEEP (token pkg 0x5bebd68f…); type_name::with_defining_ids form, no 0x.
+  typeOut: '5bebd68fff8042477c4f6d3be8f2eeea0d7251336660f65f36db4337a9a904c8::deep::DEEP',              // DEEP (quote)
   sender:  '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c',
   recipient: '0x1509b5fdf09296b2cf749a710e36da06f5693ccd5b2144ad643b3a895abcbc4c', // = sender (empty whitelist)
-  amountIn: 1_000_000n,   // 0.001 SUI; coin_in is split to exactly this in the PTB
+  amountIn: 100_000_000n, // 0.1 SUI; >= pool min_size (1e7) & lot multiple (1e6); coin_in split to exactly this
   minOut: 0n,
   maxSlippageBps: 100,
   intentExpiryMs: 0n,   // overridden by env TESTNET_INTENT_EXPIRY_MS at runtime
