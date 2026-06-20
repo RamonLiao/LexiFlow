@@ -3,9 +3,10 @@ name = "intentbridge"
 edition = "2024.beta"
 license = "Apache-2.0"
 
+# DEMO-ONLY: repinned to self-deployed vendored DeepBook (c44689d2) — DELETE before mainnet
 [dependencies]
-deepbook = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/deepbook", rev = "c44689d2a7732638f1c994e6ab2c473bd8138904" }
-token = { git = "https://github.com/MystenLabs/deepbookv3.git", subdir = "packages/token", rev = "c44689d2a7732638f1c994e6ab2c473bd8138904" }
+deepbook = { local = "../deepbook-vendor/deepbook" }
+token = { local = "../deepbook-vendor/token" }
 
 [addresses]
 intentbridge = "0x0"

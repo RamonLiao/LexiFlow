@@ -1,0 +1,8 @@
+# Generated for self-deployed DEEP token (DEMO-ONLY) — DELETE before mainnet
+[published.testnet]
+chain-id = "4c78adac"
+published-at = "0x5bebd68fff8042477c4f6d3be8f2eeea0d7251336660f65f36db4337a9a904c8"
+original-id = "0x5bebd68fff8042477c4f6d3be8f2eeea0d7251336660f65f36db4337a9a904c8"
+version = 1
+toolchain-version = "1.73.1"
+build-config = { flavor = "sui", edition = "2024" }

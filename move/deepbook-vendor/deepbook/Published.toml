@@ -1,0 +1,8 @@
+# Generated for self-deployed DeepBook (DEMO-ONLY) — DELETE before mainnet
+[published.testnet]
+chain-id = "4c78adac"
+published-at = "0xa2afeb5a2658a02ce1c611be994424c41d70956d21e2dd78b53b9c160ebb440d"
+original-id = "0xa2afeb5a2658a02ce1c611be994424c41d70956d21e2dd78b53b9c160ebb440d"
+version = 1
+toolchain-version = "1.73.1"
+build-config = { flavor = "sui", edition = "2024" }
