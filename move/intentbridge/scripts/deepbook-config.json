@@ -14,5 +14,7 @@
   "min": 10000000,
   "balanceManager": "0x5daf1079f357e313502a34c99b74450317f33b4a476060869099a4cd2208797a",
   "seedPrice": "100000000",
-  "seedQty": "1000000000"
+  "seedQty": "1000000000",
+  "intentbridgePkg": "0xb7b60859f62d81384b49bfc3a166c1907ad1798cf37cf3f100bff3c4164f07b7",
+  "intentbridgeUpgradeCap": "0x89d601b3060f92e1f537f3e5b1baba36121db7a29e757973d98ada5b7d8648c0"
 }
