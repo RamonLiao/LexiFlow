@@ -17,7 +17,7 @@ export type Verdict = {
   checksBitmap: number; issuedMs: string; expiryMs: string; enclaveVer: string; signature: string;
 };
 export type IntentParams = { minOut: string; recipient: string; intentExpiryMs: string; nonce: string; amountIn: string };
-export type Mode = 'happy' | 'tamper' | 'expired' | 'replay';
+export type Mode = 'happy' | 'tamper' | 'expired' | 'replay' | 'cap';
 
 export function buildForMode({ cfg, mode, verdict, intentParams }:
   { cfg: Cfg; mode: Mode; verdict: Verdict; intentParams: IntentParams }): Transaction {

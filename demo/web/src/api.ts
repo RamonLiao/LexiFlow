@@ -11,6 +11,7 @@ export type RiskCard = {
   decision: string; severity: string; direction: string; amountIn: string; recipient: string;
   maxSlippage: string; oracle: string; pool: string; nonce: string; enclaveSigned: boolean;
 };
+export type AgentInfo = { reasoning: string; feedText: string };
 
 export async function getConfig(): Promise<Cfg> {
   const r = await fetch(`${BASE}/config`).then((x) => x.json());
@@ -23,7 +24,7 @@ export async function getConfig(): Promise<Cfg> {
   };
 }
 
-export async function postVerdict(mode: Mode): Promise<{ verdict: Verdict; riskCard: RiskCard; intentParams: IntentParams }> {
+export async function postVerdict(mode: Mode): Promise<{ verdict: Verdict; riskCard: RiskCard; intentParams: IntentParams; agent: AgentInfo }> {
   const serverMode = mode === 'tamper' ? 'happy' : mode; // tamper signs the honest intent
   return fetch(`${BASE}/verdict`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
