@@ -1,0 +1,72 @@
+// demo/server/index.mjs
+import express from 'express';
+import cors from 'cors';
+import { SuiGrpcClient } from '@mysten/sui/grpc';
+import { fromBase64 } from '@mysten/sui/utils';
+import { loadConfig } from '../../move/intentbridge/scripts/lib/config.mjs';
+import { buildVerdictFor } from './guardian.mjs';
+import { parseEffects } from './effects.mjs';
+
+const cfg = loadConfig();
+const client = new SuiGrpcClient({ network: cfg.GRPC_NETWORK, baseUrl: cfg.GRPC_BASE_URL });
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '1mb' }));
+
+// in-memory cache of the last successful verdict (for the replay demo)
+let lastSuccessful = null;
+
+async function readNextSeq() {
+  const r = await client.getObject({ objectId: cfg.POLICY_ID, include: { json: true } });
+  const seq = r.object.json?.next_seq;
+  if (seq == null) throw new Error('cannot read policy.next_seq');
+  return BigInt(seq);
+}
+
+app.get('/config', (_req, res) => {
+  // PUBLIC ids only — never the enclave key.
+  res.json({
+    packageId: cfg.PACKAGE_ID, registryId: cfg.REGISTRY_ID, enclaveId: cfg.ENCLAVE_ID,
+    policyId: cfg.POLICY_ID, poolId: cfg.POOL_ID,
+    baseType: cfg.BASE_TYPE, quoteType: cfg.QUOTE_TYPE,
+    sender: cfg.SENDER, amountIn: cfg.AMOUNT_IN.toString(),
+    maxSlippageBps: cfg.MAX_SLIPPAGE_BPS, grpcBaseUrl: cfg.GRPC_BASE_URL,
+  });
+});
+
+app.post('/verdict', async (req, res) => {
+  try {
+    const mode = req.body?.mode ?? 'happy';
+    const nonce = await readNextSeq();
+    const now = BigInt(Date.now());
+    const out = buildVerdictFor({ cfg, mode, nonce, now, lastSuccessful });
+    res.json(out);
+  } catch (e) { res.status(400).json({ error: String(e.message ?? e) }); }
+});
+
+app.post('/broadcast', async (req, res) => {
+  try {
+    const { txBytes, signature, verdict, intentParams } = req.body ?? {};
+    if (!txBytes || !signature) return res.status(400).json({ error: 'txBytes + signature required' });
+    // Dumb relay: submit the already-signed bytes. Cannot alter them — any change
+    // voids the signature and the fullnode rejects.
+    const result = await client.executeTransaction({
+      transaction: fromBase64(txBytes),
+      signatures: [signature],
+      include: { effects: true, events: true, balanceChanges: true },
+    });
+    const parsed = parseEffects(result);
+    if (parsed.success && parsed.digest) {
+      await client.waitForTransaction({ digest: parsed.digest });
+      if (verdict && intentParams) lastSuccessful = { verdict, intentParams }; // arm replay
+    }
+    res.json(parsed);
+  } catch (e) { res.status(400).json({ error: String(e.message ?? e) }); }
+});
+
+const PORT = process.env.PORT ?? 8787;
+app.listen(PORT, () => console.log(`guardian service on :${PORT}`));
+
+export { app, readNextSeq };
+export const _setLastSuccessful = (v) => { lastSuccessful = v; };
+export const _getLastSuccessful = () => lastSuccessful;
