@@ -7,9 +7,12 @@ import { Transaction } from '@mysten/sui/transactions';
 const SUI_FRAMEWORK = '0x0000000000000000000000000000000000000000000000000000000000000002';
 const CLOCK = '0x0000000000000000000000000000000000000000000000000000000000000006';
 
+// Pure-JS hex decode (no Node Buffer) so this stays browser-safe under Vite.
 export function hexToBytes(hex) {
   const h = hex.replace(/^0x/, '');
-  return Uint8Array.from(Buffer.from(h, 'hex'));
+  const out = new Uint8Array(h.length >> 1);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  return out;
 }
 
 export function buildSwapTx({ cfg, verdict, params }) {
