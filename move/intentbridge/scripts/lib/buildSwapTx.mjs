@@ -16,13 +16,14 @@ export function hexToBytes(hex) {
 }
 
 export function buildSwapTx({ cfg, verdict, params }) {
-  const { minOut, recipient, intentExpiryMs } = params;
+  const { minOut, recipient, intentExpiryMs, amountIn } = params;
+  const amt = amountIn ?? cfg.AMOUNT_IN;
   const tx = new Transaction();
   tx.setSender(cfg.SENDER);
   tx.setGasBudget(50_000_000);
 
   const policy = tx.object(cfg.POLICY_ID);                                  // owned, &mut
-  const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(cfg.AMOUNT_IN)]);     // Coin<SUI> exact
+  const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(amt)]);               // Coin<SUI> exact
   const deepCoin = tx.moveCall({                                           // zero Coin<DEEP>
     target: `${SUI_FRAMEWORK}::coin::zero`,
     typeArguments: [`0x${cfg.DEEP_TYPE}`],

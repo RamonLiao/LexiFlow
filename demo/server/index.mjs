@@ -6,6 +6,7 @@ import { fromBase64 } from '@mysten/sui/utils';
 import { loadConfig } from '../../move/intentbridge/scripts/lib/config.mjs';
 import { buildVerdictFor } from './guardian.mjs';
 import { parseEffects } from './effects.mjs';
+import { decideIntent } from './agent.mjs';
 
 const cfg = loadConfig();
 const client = new SuiGrpcClient({ network: cfg.GRPC_NETWORK, baseUrl: cfg.GRPC_BASE_URL });
@@ -37,10 +38,19 @@ app.get('/config', (_req, res) => {
 app.post('/verdict', async (req, res) => {
   try {
     const mode = req.body?.mode ?? 'happy';
+    const prompt = req.body?.prompt ?? 'Swap 0.1 SUI to DEEP, slippage <= 1%';
     const nonce = await readNextSeq();
     const now = BigInt(Date.now());
-    const out = buildVerdictFor({ cfg, mode, nonce, now, lastSuccessful });
-    res.json(out);
+
+    // replay reuses the cached verdict verbatim; no agent / no new amount.
+    if (mode === 'replay') {
+      const out = buildVerdictFor({ cfg, mode, nonce, now, lastSuccessful });
+      return res.json({ ...out, agent: { reasoning: 'replayed prior verdict', feedText: '' } });
+    }
+
+    const { amountIn, reasoning, feedText } = await decideIntent({ cfg, client, mode, prompt });
+    const out = buildVerdictFor({ cfg, mode, nonce, now, lastSuccessful, amountIn });
+    res.json({ ...out, agent: { reasoning, feedText } });
   } catch (e) { res.status(400).json({ error: String(e.message ?? e) }); }
 });
 
