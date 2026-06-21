@@ -33,48 +33,12 @@
 // exit(1) before touching the network.
 // ---------------------------------------------------------------------------
 // All ids derived from deepbook-config.json (single source of truth across tasks).
-// Self-deployed DeepBook method B: pool/pkg/quote=DEEP are OUR deployment, not SDK maps.
-import { readFileSync as _readFileSync } from 'node:fs';
-import { resolve as _resolve, dirname as _dirname } from 'node:path';
-import { fileURLToPath as _fileURLToPath } from 'node:url';
-const _cfgDir = _dirname(_fileURLToPath(import.meta.url));
-const _DB = JSON.parse(_readFileSync(_resolve(_cfgDir, 'deepbook-config.json'), 'utf8'));
-const _noPrefix = (s) => s.replace(/^0x/, '').padStart(64, '0');
-
-const CONFIG = {
-  PACKAGE_ID: _DB.intentbridgePkg,
-
-  // Guardian trust-root shared objects (from setup_intentbridge.mjs).
-  REGISTRY_ID: _DB.ibRegistry,   // GuardianRegistry (shared, mut)
-  ENCLAVE_ID:  _DB.enclave,      // Enclave<GuardianWitness> (shared)
-
-  // Owned objects held by SENDER.
-  POLICY_ID:     _DB.policy,     // IntentPolicy (owned, mut)
-  POLICY_CAP_ID: _DB.policyCap,  // PolicyCap (owned, unused here)
-
-  // Self-deployed whitelisted SUI/DEEP pool (Task 3).
-  POOL_ID: _DB.poolId,
-
-  // Coin type strings WITHOUT leading 0x; '0x' prepended once at point of use.
-  // ⚠ MUST match gen_all.mjs TESTNET.typeIn / typeOut (BCS preimage binding).
-  BASE_TYPE:  '0000000000000000000000000000000000000000000000000000000000000002::sui::SUI',
-  QUOTE_TYPE: `${_noPrefix(_DB.tokenPkg)}::deep::DEEP`,
-  DEEP_TYPE:  `${_noPrefix(_DB.tokenPkg)}::deep::DEEP`,
-
-  SENDER:    _DB.sender,
-  RECIPIENT: _DB.sender,
-
-  COIN_IN_OBJECT_ID:   _DB.deepCoin, // unused (coin_in split off gas)
-  DEEP_COIN_OBJECT_ID: _DB.deepCoin, // unused (zero-DEEP input-fee path)
-
-  // Swap parameters. AMOUNT_IN = 0.1 SUI: >= pool min_size (1e7), lot multiple (1e6).
-  AMOUNT_IN:        100_000_000n,
-  MIN_OUT:          0n,
-  MAX_SLIPPAGE_BPS: 100,
-
-  GRPC_NETWORK: 'testnet',
-  GRPC_BASE_URL: _DB.baseUrl,
-};
+// Config + PTB construction now live in scripts/lib/ (shared with the Guardian
+// service). The verified swap_base_to_quote builder is lib/buildSwapTx.mjs.
+import { loadConfig } from './lib/config.mjs';
+import { buildSwapTx, hexToBytes } from './lib/buildSwapTx.mjs';
+const CONFIG = loadConfig();
+CONFIG.MIN_OUT = 0n; // PTB-level min_out default for happy + monkey modes
 
 // ---------------------------------------------------------------------------
 // Sentinel guard
@@ -156,11 +120,7 @@ async function generateVerdict(nonce, intentExpiryMs, overrides = {}) {
   return JSON.parse(raw);
 }
 
-/** Hex string → Uint8Array for PTB pure args. */
-function hexToBytes(hex) {
-  const h = hex.replace(/^0x/, '');
-  return Uint8Array.from(Buffer.from(h, 'hex'));
-}
+// hexToBytes is imported from lib/buildSwapTx.mjs (shared with the service).
 
 /**
  * Build the PTB for swap_base_to_quote.
@@ -179,68 +139,10 @@ function hexToBytes(hex) {
  *   issued_ms, expiry_ms, enclave_ver, signature,
  *   min_out, recipient, max_slippage_bps, intent_expiry_ms, clock(&, 0x6)
  */
-function buildSwapPtb(verdict, {
-  minOut = CONFIG.MIN_OUT,
-  recipient = CONFIG.RECIPIENT,
-  intentExpiryMs,
-  coinInObjectId = CONFIG.COIN_IN_OBJECT_ID,
-  deepCoinObjectId = CONFIG.DEEP_COIN_OBJECT_ID,
-} = {}) {
-  const tx = new Transaction();
-  tx.setSender(CONFIG.SENDER);
-  tx.setGasBudget(50_000_000); // 0.05 SUI — simulation only, not executed
-
-  // Owned objects: just pass by object ID; Transaction resolves to the correct ref.
-  const policy   = tx.object(CONFIG.POLICY_ID);       // owned, &mut
-  // coin_in MUST have value == AMOUNT_IN (the signed preimage binds amount_in =
-  // coin::value(coin_in)). Base is SUI, so split exactly AMOUNT_IN off the gas coin
-  // — no pre-existing 0.001 SUI coin needed, repeatable. (coinInObjectId unused.)
-  const [coinIn] = tx.splitCoins(tx.gas, [tx.pure.u64(CONFIG.AMOUNT_IN)]); // Coin<SUI>
-  // DEEP fee via input-fee path: a zero DEEP coin, no DEEP holding required.
-  const deepCoin = tx.moveCall({
-    target: '0x0000000000000000000000000000000000000000000000000000000000000002::coin::zero',
-    typeArguments: [`0x${CONFIG.DEEP_TYPE}`],
-  }); // Coin<DEEP> (zero)
-  void deepCoinObjectId; // retained for signature compat; unused (zero-DEEP path)
-
-  // Shared objects referenced by ID only — initialSharedVersion auto-resolved by
-  // client.resolveTransactionPlugin() added in simulate().
-  const reg     = tx.object(CONFIG.REGISTRY_ID);  // shared, mutable
-  const enclave = tx.object(CONFIG.ENCLAVE_ID);   // shared, immutable
-  const pool    = tx.object(CONFIG.POOL_ID);      // shared, mutable
-  const clock   = tx.object('0x0000000000000000000000000000000000000000000000000000000000000006');
-
-  tx.moveCall({
-    target: `${CONFIG.PACKAGE_ID}::router_deepbook::swap_base_to_quote`,
-    typeArguments: [
-      `0x${CONFIG.BASE_TYPE}`,
-      `0x${CONFIG.QUOTE_TYPE}`,
-    ],
-    arguments: [
-      policy,
-      reg,
-      enclave,
-      pool,
-      coinIn,
-      deepCoin,
-      tx.pure.vector('u8', Array.from(hexToBytes(verdict.intentHash))),   // intent_hash
-      tx.pure.u8(verdict.decision),                                         // decision
-      tx.pure.u8(verdict.severity),                                         // severity
-      tx.pure.vector('u8', Array.from(hexToBytes(verdict.riskCardHash))),  // risk_card_hash
-      tx.pure.u16(verdict.checksBitmap),                                    // checks_bitmap
-      tx.pure.u64(BigInt(verdict.issuedMs)),                                // issued_ms
-      tx.pure.u64(BigInt(verdict.expiryMs)),                                // expiry_ms
-      tx.pure.u64(BigInt(verdict.enclaveVer)),                              // enclave_ver
-      tx.pure.vector('u8', Array.from(hexToBytes(verdict.signature))),     // signature
-      tx.pure.u64(minOut),                                                  // min_out
-      tx.pure.address(recipient),                                           // recipient
-      tx.pure.u16(CONFIG.MAX_SLIPPAGE_BPS),                                // max_slippage_bps
-      tx.pure.u64(intentExpiryMs),                                         // intent_expiry_ms
-      clock,
-    ],
-  });
-
-  return tx;
+// Adapter: keeps existing call sites (buildSwapPtb(verdict, { intentExpiryMs,
+// minOut, recipient })) while delegating to the shared, verified builder.
+function buildSwapPtb(verdict, { minOut = CONFIG.MIN_OUT, recipient = CONFIG.RECIPIENT, intentExpiryMs } = {}) {
+  return buildSwapTx({ cfg: CONFIG, verdict, params: { minOut, recipient, intentExpiryMs } });
 }
 
 /**

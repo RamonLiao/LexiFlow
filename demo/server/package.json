@@ -1,0 +1,14 @@
+{
+  "name": "intentbridge-guardian",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node index.mjs", "test": "node guardian.test.mjs && node broadcast.test.mjs" },
+  "dependencies": {
+    "@mysten/sui": "2.19.0",
+    "@mysten/bcs": "^1.0.0",
+    "@noble/hashes": "^1.4.0",
+    "@noble/curves": "^1.4.0",
+    "express": "^4.19.2",
+    "cors": "^2.8.5"
+  }
+}
