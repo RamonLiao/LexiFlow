@@ -1,7 +1,7 @@
 // demo/web/src/useExecute.ts
 import { useState } from 'react';
 import { useDAppKit, useCurrentClient } from '@mysten/dapp-kit-react';
-import { getConfig, postVerdict, postBroadcast, type Effects, type RiskCard, type AgentInfo } from './api';
+import { getConfig, postVerdict, postBroadcast, type Effects, type RiskCard } from './api';
 import { buildForMode, type Mode, type Cfg } from './buildTx';
 
 export type ExecState = {

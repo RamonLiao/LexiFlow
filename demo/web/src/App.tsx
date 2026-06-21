@@ -10,6 +10,8 @@ import { IntentPanel } from './components/IntentPanel';
 import { BlindSignPanel } from './components/BlindSignPanel';
 import { RiskCard } from './components/RiskCard';
 import { ResultPanel } from './components/ResultPanel';
+import { AgentPanel } from './components/AgentPanel';
+import { GuardrailPanel } from './components/GuardrailPanel';
 
 function Body() {
   const account = useCurrentAccount();
@@ -36,15 +38,23 @@ function Body() {
         <WalletBadge address={account?.address} deployer={deployer} />
       </motion.div>
       <motion.div {...reveal(2)}>
+        <GuardrailPanel maxPerTxSui="0.2" owner={deployer} />
+      </motion.div>
+      <motion.div {...reveal(3)}>
         <IntentPanel disabled={disabled} onRun={run} />
       </motion.div>
-      <motion.div className="panels" {...reveal(3)}>
+      <motion.div className="panels" {...reveal(4)}>
         <BlindSignPanel rawBytes={state.rawBytes} />
         <RiskCard card={state.riskCard} />
+        <AgentPanel reasoning={state.agentReasoning} feedText={state.feedText} mode={state.mode} />
       </motion.div>
-      <motion.div {...reveal(4)}>
+      <motion.div {...reveal(5)}>
         <ResultPanel state={state} />
       </motion.div>
+      <footer style={{ marginTop: 24, opacity: 0.6, fontSize: 12 }}>
+        REAL: agent reasoning + injection (Gemini live) · on-chain enforcement (testnet).
+        DEMO-ONLY: guardian enclave is not a real Nitro attestation.
+      </footer>
     </main>
   );
 }
