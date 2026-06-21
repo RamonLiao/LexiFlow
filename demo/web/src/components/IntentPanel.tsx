@@ -7,7 +7,7 @@ export function IntentPanel({ disabled, onRun }: { disabled: boolean; onRun: (m:
     <div className="panel intent-panel">
       <h3 className="intent-title">Intent</h3>
       <div className="intent-spec">
-        Swap 0.1 SUI → DEEP, min 10 DEEP, slippage ≤ 1%
+        Swap 0.1 SUI → DEEP (≈10 DEEP), slippage ≤ 1%
       </div>
       <div className="intent-actions">
         {MODES.map((m) => (

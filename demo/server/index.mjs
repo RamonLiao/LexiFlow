@@ -58,6 +58,10 @@ app.post('/broadcast', async (req, res) => {
     const parsed = parseEffects(result);
     if (parsed.success && parsed.digest) {
       await client.waitForTransaction({ digest: parsed.digest });
+      // DEMO-ONLY trust assumption: the replay cache is armed from client-supplied
+      // verdict/intentParams rather than re-derived from on-chain effects. Safe here —
+      // single deployer key, localhost, and the cache only feeds the replay demo flow.
+      // Production must extract the intent_hash from the executed tx/events instead.
       if (verdict && intentParams) lastSuccessful = { verdict, intentParams }; // arm replay
     }
     res.json(parsed);

@@ -35,8 +35,11 @@ address; red "not policy owner" = wrong account).
    PTB recipient was swapped to an attacker → on-chain hash re-derivation rejects it.
    *This is the money shot: signing pins the whole intent; post-sign tampering fails.*
 3. **expired** → `❌ BLOCKED · …intent expired`. Verdict carries a past expiry.
-4. **happy** again (re-arms the replay cache), then **replay** → `❌ BLOCKED` (the
-   consumed-hash set rejects the reused intent_hash).
+4. **happy** again (re-arms the replay cache), then **replay** → `❌ BLOCKED ·
+   …EIntentHashMismatch`. The reused verdict carries the *old* nonce, but the policy's
+   `next_seq` already advanced on the prior fill, so the on-chain hash re-derivation
+   (which folds in the current nonce) no longer matches — nonce monotonicity is the
+   primary replay defense here; the consumed-hash set is belt-and-suspenders behind it.
 
 ## Verification status (as built)
 
