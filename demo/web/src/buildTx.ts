@@ -16,7 +16,7 @@ export type Verdict = {
   intentHash: string; decision: number; severity: number; riskCardHash: string;
   checksBitmap: number; issuedMs: string; expiryMs: string; enclaveVer: string; signature: string;
 };
-export type IntentParams = { minOut: string; recipient: string; intentExpiryMs: string; nonce: string };
+export type IntentParams = { minOut: string; recipient: string; intentExpiryMs: string; nonce: string; amountIn: string };
 export type Mode = 'happy' | 'tamper' | 'expired' | 'replay';
 
 export function buildForMode({ cfg, mode, verdict, intentParams }:
@@ -30,6 +30,7 @@ export function buildForMode({ cfg, mode, verdict, intentParams }:
       minOut: BigInt(intentParams.minOut),
       recipient,
       intentExpiryMs: BigInt(intentParams.intentExpiryMs),
+      amountIn: BigInt(intentParams.amountIn),
     },
   }) as Transaction;
 }
