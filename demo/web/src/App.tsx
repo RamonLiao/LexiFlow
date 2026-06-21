@@ -33,7 +33,7 @@ function Body() {
 
   return (
     <main style={{ maxWidth: 1080, margin: '0 auto', padding: 28 }}>
-      <motion.h1 {...reveal(0)}>IntentBridge — The Windshield for Agentic DeFi</motion.h1>
+      <motion.h1 {...reveal(0)}>IntentBridge — The Windscreen for Agentic DeFi</motion.h1>
       <motion.div {...reveal(1)}>
         <WalletBadge address={account?.address} deployer={deployer} />
       </motion.div>
