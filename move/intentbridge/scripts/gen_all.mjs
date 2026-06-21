@@ -11,6 +11,7 @@
 import { bcs } from '@mysten/bcs';
 import { blake2b } from '@noble/hashes/blake2.js';
 import { ed25519 } from '@noble/curves/ed25519.js';
+import { genVerdict } from './lib/verdict.mjs';
 
 // --- fixed scenario (keep in sync with router_swap_tests.move) ---
 const SCHEME_VER = 1;
@@ -121,64 +122,37 @@ const TESTNET = {
   expiryMs: _NOW + 120_000n,
 };
 
-function bcsIntentPreimage(o) {
-  return IntentPreimage.serialize({
-    scheme_ver: o.schemeVer,
-    sender: o.sender,
-    type_in: o.typeIn,
-    type_out: o.typeOut,
-    amount_in: o.amountIn,
-    min_out: o.minOut,
-    recipient: o.recipient,
-    max_slippage_bps: o.maxSlippageBps,
-    intent_expiry_ms: o.intentExpiryMs,
-    nonce: o.nonce,
-  }).toBytes();
-}
-
-function blake2b256(bytes) {
-  return blake2b(bytes, { dkLen: 32 });
-}
-
-function genTestnetVerdict(o = TESTNET) {
-  const hash = blake2b256(bcsIntentPreimage(o)); // same encoder as unit vectors
-  const issuedMs = o.issuedMs !== undefined ? o.issuedMs : ISSUED_MS;
-  const expiryMs = o.expiryMs !== undefined ? o.expiryMs : EXPIRY_MS;
-  const decision = o.decision !== undefined ? o.decision : 0;
-  const severity = o.severity !== undefined ? o.severity : SEVERITY;
-  const riskCardHash = o.riskCardHash !== undefined ? o.riskCardHash : RISK_CARD_HASH;
-  const checksBitmap = o.checksBitmap !== undefined ? o.checksBitmap : CHECKS_BITMAP;
-  const enclaveVer = o.enclaveVer !== undefined ? o.enclaveVer : ENCLAVE_VER;
-
-  const verdict = {
-    intent_hash: Array.from(hash), decision, severity,
-    risk_card_hash: Array.from(riskCardHash), checks_bitmap: checksBitmap,
-    issued_ms: issuedMs, expiry_ms: expiryMs, enclave_ver: enclaveVer,
-  };
-  const msgBytes = IntentMessage.serialize({
-    intent: SCOPE, timestamp_ms: issuedMs, payload: verdict,
-  }).toBytes();
-  const sig = ed25519.sign(msgBytes, ENCLAVE_SEED); // sign the full wrapper
-
-  return {
-    intentHash: Buffer.from(hash).toString('hex'), signature: Buffer.from(sig).toString('hex'),
-    decision, severity,
-    riskCardHash: Buffer.from(riskCardHash).toString('hex'),
-    checksBitmap, issuedMs: issuedMs.toString(), expiryMs: expiryMs.toString(), enclaveVer: enclaveVer.toString(),
-  };
-}
+// NOTE: testnet verdict generation now lives in ./lib/verdict.mjs (genVerdict),
+// shared with the Guardian service. The old local genTestnetVerdict /
+// bcsIntentPreimage / blake2b256 helpers were removed — the --testnet branch
+// below delegates to the shared module. The unit-vector `emit()` path keeps
+// using the local BCS schemas directly.
 
 if (process.argv.includes('--testnet')) {
   // Env-var coupling with e2e_testnet_swap.mjs:
   //   TESTNET_NONCE            — on-chain policy.next_seq read by the e2e script
   //   TESTNET_INTENT_EXPIRY_MS — Date.now() + 60_000 set by the e2e script
   // When unset, falls back to the TESTNET placeholder values.
-  const overrides = {};
-  if (process.env.TESTNET_NONCE !== undefined)
-    overrides.nonce = BigInt(process.env.TESTNET_NONCE);
-  if (process.env.TESTNET_INTENT_EXPIRY_MS !== undefined)
-    overrides.intentExpiryMs = BigInt(process.env.TESTNET_INTENT_EXPIRY_MS);
-  console.log(JSON.stringify(genTestnetVerdict({ ...TESTNET, ...overrides }), null, 2));
+  // Delegates to the shared lib/verdict.mjs genVerdict (single source of the
+  // BCS/ed25519 signing logic — also used by the Guardian service).
+  const _NOW = BigInt(Date.now());
+  const o = {
+    schemeVer: TESTNET.schemeVer,
+    sender: TESTNET.sender,
+    typeIn: TESTNET.typeIn,
+    typeOut: TESTNET.typeOut,
+    recipient: TESTNET.recipient,
+    amountIn: TESTNET.amountIn,
+    minOut: TESTNET.minOut,
+    maxSlippageBps: TESTNET.maxSlippageBps,
+    intentExpiryMs: process.env.TESTNET_INTENT_EXPIRY_MS !== undefined
+      ? BigInt(process.env.TESTNET_INTENT_EXPIRY_MS) : TESTNET.intentExpiryMs,
+    nonce: process.env.TESTNET_NONCE !== undefined
+      ? BigInt(process.env.TESTNET_NONCE) : TESTNET.nonce,
+    issuedMs: _NOW,
+    expiryMs: _NOW + 120_000n,
+  };
+  console.log(JSON.stringify(genVerdict(o), null, 2));
 } else {
   console.log('// --- paste into router_swap_tests.move ---');
   console.log(`enclave_pk     = ${hx(enclavePk)}`);
