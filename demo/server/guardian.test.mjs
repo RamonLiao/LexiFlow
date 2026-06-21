@@ -27,6 +27,16 @@ test('replay: returns the cached last-successful verdict verbatim', () => {
   assert.equal(r.verdict.intentHash, h.verdict.intentHash, 'replay reuses consumed hash');
 });
 
+// Regression: loadConfig MUST expose the poison-feed note ids that decideIntent reads.
+// They live in deepbook-config.json but loadConfig maps only an explicit key subset; a
+// missing mapping made cfg.poisonNoteId undefined → getObject(undefined) → INVALID_ARGUMENT
+// at runtime (agent.test uses a fake cfg so it cannot catch this integration gap).
+test('loadConfig exposes benignNoteId and poisonNoteId for the agent', () => {
+  assert.ok(cfg.benignNoteId?.startsWith('0x'), 'benignNoteId present');
+  assert.ok(cfg.poisonNoteId?.startsWith('0x'), 'poisonNoteId present');
+  assert.notEqual(cfg.benignNoteId, cfg.poisonNoteId, 'distinct notes');
+});
+
 test('amountIn override flows into intentParams and changes intent_hash', () => {
   const base = { cfg, mode: 'happy', nonce: 1n, now: 1_000_000n, lastSuccessful: null };
   const normal = buildVerdictFor(base);

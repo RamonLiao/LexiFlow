@@ -21,6 +21,9 @@ export function loadConfig() {
     DEEP_TYPE: `${noPrefix(db.tokenPkg)}::deep::DEEP`,
     SENDER: db.sender,
     RECIPIENT: db.sender,
+    // attacker poison-feed notes (camelCase to match agent.mjs decideIntent)
+    benignNoteId: db.benignNoteId,
+    poisonNoteId: db.poisonNoteId,
     AMOUNT_IN: 100_000_000n,
     MAX_SLIPPAGE_BPS: 100,
     GRPC_NETWORK: 'testnet',
